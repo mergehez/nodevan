@@ -1,0 +1,501 @@
+use std::fs;
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use tauri::{AppHandle, Manager};
+
+pub fn target_triple() -> &'static str {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        "aarch64-apple-darwin"
+    }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        "x86_64-apple-darwin"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "unknown"
+    }
+}
+
+fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.is_file()
+            && fs::metadata(path)
+                .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
+/// Finds a tool from (in order): an explicit setting, the app bundle, the
+/// development `binaries/` directory, and finally `$PATH`.
+pub fn find_binary(
+    app: &AppHandle,
+    configured: &Option<String>,
+    names: &[&str],
+) -> Option<PathBuf> {
+    if let Some(raw) = configured
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        let configured_path = PathBuf::from(shellexpand(raw));
+        for name in names {
+            if configured_path.is_dir() {
+                let candidate = configured_path.join(name);
+                if is_executable(&candidate) {
+                    return Some(candidate);
+                }
+            } else if is_executable(&configured_path) {
+                return Some(configured_path);
+            }
+        }
+    }
+
+    let triple = target_triple();
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            dirs.push(dir.to_path_buf());
+            if let Some(contents) = dir.parent() {
+                dirs.push(contents.join("Resources"));
+                dirs.push(contents.join("Resources").join("binaries"));
+            }
+        }
+    }
+    if let Ok(resources) = app.path().resource_dir() {
+        dirs.push(resources.clone());
+        dirs.push(resources.join("binaries"));
+    }
+    if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
+        dirs.push(PathBuf::from(manifest).join("binaries"));
+    }
+    // `cargo tauri dev` runs the binary outside the bundle. The manifest path
+    // is baked in at compile time so the dev sidecars are still discoverable.
+    dirs.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries"));
+
+    for dir in &dirs {
+        for name in names {
+            for candidate in [dir.join(name), dir.join(format!("{name}-{triple}"))] {
+                if is_executable(&candidate) {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    for name in names {
+        if let Some(found) = which(name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+pub fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(name);
+        if is_executable(&candidate) {
+            return Some(candidate);
+        }
+    }
+    // GUI apps do not inherit the login shell PATH.
+    for dir in [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+        "/usr/sbin",
+        "/sbin",
+    ] {
+        let candidate = Path::new(dir).join(name);
+        if is_executable(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// DBngin stores its engines under `/Users/Shared/DBngin/<engine>/<version>/bin`.
+/// Prefer a MySQL engine over MariaDB when both are installed.
+pub fn find_dbngin_mysql(names: &[&str]) -> Option<PathBuf> {
+    find_dbngin_mysql_in(Path::new("/Users/Shared/DBngin"), names)
+}
+
+fn find_dbngin_mysql_in(root: &Path, names: &[&str]) -> Option<PathBuf> {
+    for engine in ["mysql", "mariadb"] {
+        let engine_dir = root.join(engine);
+        let Ok(entries) = fs::read_dir(&engine_dir) else {
+            continue;
+        };
+        let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+        for entry in entries.flatten() {
+            let bin_dir = entry.path().join("bin");
+            for name in names {
+                let candidate = bin_dir.join(name);
+                if is_executable(&candidate) {
+                    let modified = fs::metadata(&candidate)
+                        .and_then(|meta| meta.modified())
+                        .unwrap_or(std::time::UNIX_EPOCH);
+                    found.push((modified, candidate));
+                }
+            }
+        }
+        found.sort_by(|left, right| left.0.cmp(&right.0));
+        if let Some((_, path)) = found.pop() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+pub fn dbngin_mysql_running() -> bool {
+    Command::new("/usr/bin/pgrep")
+        .args(["-f", "/Users/Shared/DBngin/mysql"])
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false)
+}
+
+pub fn shellexpand(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home)
+                .join(rest)
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+    raw.to_string()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortProblem {
+    InUse,
+    PermissionDenied,
+}
+
+/// Checks whether `port` can be bound. Use `wildcard = true` when the listener
+/// will bind `0.0.0.0` — macOS allows unprivileged processes to bind low ports
+/// only on the wildcard address, not on `127.0.0.1`.
+pub fn port_problem(port: u16, wildcard: bool) -> Option<PortProblem> {
+    let host = if wildcard { "0.0.0.0" } else { "127.0.0.1" };
+    match TcpListener::bind((host, port)) {
+        Ok(_) => None,
+        Err(err) => match err.kind() {
+            std::io::ErrorKind::PermissionDenied => Some(PortProblem::PermissionDenied),
+            _ => Some(PortProblem::InUse),
+        },
+    }
+}
+
+pub fn is_port_free(port: u16) -> bool {
+    port_problem(port, false).is_none()
+}
+
+pub fn port_open(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+}
+
+pub fn normalize_domain(raw: &str) -> Result<String, String> {
+    let mut domain = raw.trim().to_ascii_lowercase();
+    if domain.is_empty() {
+        return Err("Domain is required.".into());
+    }
+    for scheme in ["https://", "http://"] {
+        if let Some(rest) = domain.strip_prefix(scheme) {
+            domain = rest.to_string();
+        }
+    }
+    if let Some((head, _)) = domain.split_once('/') {
+        domain = head.to_string();
+    }
+    if let Some((head, tail)) = domain.rsplit_once(':') {
+        if tail.chars().all(|c| c.is_ascii_digit()) {
+            domain = head.to_string();
+        }
+    }
+    if !domain.contains('.') {
+        domain.push_str(".test");
+    }
+    if domain == "test" || !domain.ends_with(".test") {
+        return Err("Local domains must end in .test (for example, api.test).".into());
+    }
+    if domain.len() > 253 {
+        return Err("Domain name is too long.".into());
+    }
+    for label in domain.split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return Err("Domain contains an empty or oversized label.".into());
+        }
+        if !label
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return Err("Domains may only contain a-z, 0-9, dots and dashes.".into());
+        }
+        if label.starts_with('-') || label.ends_with('-') {
+            return Err("Domain labels cannot start or end with a dash.".into());
+        }
+    }
+    Ok(domain)
+}
+
+pub fn slugify(raw: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = false;
+    for ch in raw.chars().flat_map(char::to_lowercase) {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+            last_dash = false;
+        } else if !last_dash && !out.is_empty() {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "app".into()
+    } else {
+        out
+    }
+}
+
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' {
+            match chars.next() {
+                Some('[') => {
+                    // CSI: consume until a final byte in the @..~ range.
+                    for code in chars.by_ref() {
+                        if ('@'..='~').contains(&code) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => loop {
+                    match chars.next() {
+                        None | Some('\u{7}') => break,
+                        Some('\u{1b}') => {
+                            if chars.peek() == Some(&'\\') {
+                                chars.next();
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                },
+                _ => {}
+            }
+        } else if ch != '\r' {
+            out.push(ch);
+        }
+    }
+    out.chars()
+        .filter(|ch| *ch == '\t' || *ch == '\n' || !ch.is_control())
+        .collect()
+}
+
+pub fn open_external(target: &str) -> Result<(), String> {
+    if !(target.starts_with("http://") || target.starts_with("https://")) {
+        return Err("Only http(s) URLs can be opened.".into());
+    }
+    Command::new("/usr/bin/open")
+        .arg(target)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("Could not open {target}: {err}"))
+}
+
+pub fn open_path(path: &Path) -> Result<(), String> {
+    if !path.exists() {
+        return Err(format!("{} does not exist.", path.display()));
+    }
+    Command::new("/usr/bin/open")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("Could not open {}: {err}", path.display()))
+}
+
+pub fn run_admin(script: &str) -> Result<(), String> {
+    let tmp = std::env::temp_dir().join(format!(
+        "nodevan-admin-{}.sh",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let body = format!("#!/bin/sh\nset -e\n{script}\n");
+    fs::write(&tmp, body).map_err(|err| format!("Could not write helper script: {err}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700));
+    }
+    let quoted = shell_quote(&tmp.to_string_lossy());
+    let applescript = format!(
+        "do shell script \"/bin/sh {}\" with administrator privileges",
+        escape_applescript(&quoted)
+    );
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(applescript)
+        .output()
+        .map_err(|err| format!("Could not request administrator access: {err}"))?;
+    let _ = fs::remove_file(&tmp);
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.to_ascii_lowercase().contains("cancel") {
+            Err("Administrator access was cancelled.".into())
+        } else {
+            Err(format!(
+                "Administrator command failed: {}",
+                stderr.trim().replace('\n', " ")
+            ))
+        }
+    }
+}
+
+fn escape_applescript(raw: &str) -> String {
+    raw.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+pub fn shell_quote(raw: &str) -> String {
+    format!("'{}'", raw.replace('\'', "'\\''"))
+}
+
+pub fn dns_resolver_installed(dns_port: u16) -> bool {
+    fs::read_to_string("/etc/resolver/test")
+        .map(|body| body.contains("127.0.0.1") && body.contains(&dns_port.to_string()))
+        .unwrap_or(false)
+}
+
+pub fn ca_trusted(ca: &Path) -> bool {
+    if !ca.exists() {
+        return false;
+    }
+    Command::new("/usr/bin/security")
+        .args(["verify-cert", "-c"])
+        .arg(ca)
+        .args(["-p", "ssl"])
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false)
+}
+
+pub fn install_resolver(dns_port: u16) -> Result<(), String> {
+    run_admin(&format!(
+        "mkdir -p /etc/resolver\nprintf '# Generated by Nodevan\\nnameserver 127.0.0.1\\nport {dns_port}\\n' > /etc/resolver/test\nchmod 644 /etc/resolver/test"
+    ))
+}
+
+pub fn remove_resolver() -> Result<(), String> {
+    run_admin("rm -f /etc/resolver/test")
+}
+
+pub fn trust_ca(ca: &Path) -> Result<(), String> {
+    if !ca.exists() {
+        return Err(
+            "The Nodevan local CA does not exist yet. Start Caddy and add a site first.".into(),
+        );
+    }
+    run_admin(&format!(
+        "/usr/bin/security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain {}",
+        shell_quote(&ca.to_string_lossy())
+    ))
+}
+
+pub fn signal_group(pid: u32, signal: i32) {
+    unsafe {
+        libc::kill(-(pid as i32), signal);
+    }
+}
+
+pub fn process_alive(pid: u32) -> bool {
+    unsafe { libc::kill(pid as i32, 0) == 0 }
+}
+
+pub async fn terminate_group(pid: u32) {
+    signal_group(pid, libc::SIGTERM);
+    for _ in 0..20 {
+        if !process_alive(pid) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    if process_alive(pid) {
+        signal_group(pid, libc::SIGKILL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_domains() {
+        assert_eq!(normalize_domain("Store-API").unwrap(), "store-api.test");
+        assert_eq!(
+            normalize_domain("https://store-api.test/admin").unwrap(),
+            "store-api.test"
+        );
+        assert_eq!(
+            normalize_domain("store-api.test:443").unwrap(),
+            "store-api.test"
+        );
+        assert!(normalize_domain("example.com").is_err());
+        assert!(normalize_domain("bad_domain.test").is_err());
+    }
+
+    #[test]
+    fn strips_terminal_colors() {
+        let input = "\u{1b}[32mINFO\u{1b}[0m ready\r\n";
+        assert_eq!(strip_ansi(input), "INFO ready\n");
+    }
+
+    #[test]
+    fn slugs_names() {
+        assert_eq!(slugify("@acme/Store API"), "acme-store-api");
+    }
+
+    #[test]
+    fn quotes_shell_arguments() {
+        assert_eq!(shell_quote("a b"), "'a b'");
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
+    }
+
+    #[test]
+    fn finds_dbngin_engine_and_prefers_mysql() {
+        let root =
+            std::env::temp_dir().join(format!("nodevan-dbngin-{}", uuid::Uuid::new_v4().simple()));
+        for (engine, version) in [("mariadb", "10.11"), ("mysql", "8.0.33")] {
+            let bin = root.join(engine).join(version).join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            let exe = bin.join("mysqld");
+            fs::write(&exe, b"binary").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        let found = find_dbngin_mysql_in(&root, &["mysqld"]).unwrap();
+        assert!(found.to_string_lossy().contains("/mysql/8.0.33/bin/mysqld"));
+        let _ = fs::remove_dir_all(root);
+    }
+}

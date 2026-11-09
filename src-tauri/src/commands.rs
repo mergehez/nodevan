@@ -1,0 +1,339 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde::Deserialize;
+use tauri::{AppHandle, Manager, State};
+
+use crate::dns;
+use crate::services::{self, ServiceId};
+use crate::settings::Settings;
+use crate::sites::{self, ProjectInfo};
+use crate::state::{AppState, AppView};
+use crate::support;
+
+#[tauri::command]
+pub fn get_state(state: State<'_, AppState>) -> AppView {
+    state.view()
+}
+
+#[tauri::command]
+pub async fn refresh_onboarding(state: State<'_, AppState>) -> Result<AppView, String> {
+    state.refresh_env();
+    state.emit();
+    Ok(state.view())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddSiteInput {
+    pub name: Option<String>,
+    pub domain: Option<String>,
+    pub path: String,
+    pub start_command: Option<String>,
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub auto_start: bool,
+}
+
+#[tauri::command]
+pub async fn add_site(state: State<'_, AppState>, input: AddSiteInput) -> Result<AppView, String> {
+    sites::create(
+        &state,
+        input.name,
+        input.domain,
+        input.path,
+        input.start_command,
+        input.port,
+        input.auto_start,
+    )
+    .await?;
+    state.emit();
+    Ok(state.view())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSiteInput {
+    pub id: String,
+    pub name: Option<String>,
+    pub domain: Option<String>,
+    pub path: Option<String>,
+    pub start_command: Option<String>,
+    pub port: Option<u16>,
+}
+
+#[tauri::command]
+pub async fn update_site(
+    state: State<'_, AppState>,
+    input: UpdateSiteInput,
+) -> Result<AppView, String> {
+    sites::update(
+        &state,
+        &input.id,
+        input.name,
+        input.domain,
+        input.path,
+        input.start_command,
+        input.port,
+    )?;
+    state.emit();
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn remove_site(state: State<'_, AppState>, id: String) -> Result<AppView, String> {
+    sites::remove(&state, &id)?;
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn start_site(state: State<'_, AppState>, id: String) -> Result<AppView, String> {
+    sites::start(&state, &id).await?;
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn stop_site(state: State<'_, AppState>, id: String) -> Result<AppView, String> {
+    sites::stop(&state, &id).await?;
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn restart_site(state: State<'_, AppState>, id: String) -> Result<AppView, String> {
+    sites::restart(&state, &id).await?;
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn start_service(state: State<'_, AppState>, id: String) -> Result<AppView, String> {
+    let service = ServiceId::parse(&id).ok_or_else(|| "Unknown service.".to_string())?;
+    services::start(&state, service).await?;
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn stop_service(state: State<'_, AppState>, id: String) -> Result<AppView, String> {
+    let service = ServiceId::parse(&id).ok_or_else(|| "Unknown service.".to_string())?;
+    services::stop(&state, service).await?;
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn restart_service(state: State<'_, AppState>, id: String) -> Result<AppView, String> {
+    let service = ServiceId::parse(&id).ok_or_else(|| "Unknown service.".to_string())?;
+    services::restart(&state, service).await?;
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn save_settings(
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> Result<AppView, String> {
+    settings.validate()?;
+    let old = {
+        let mut inner = state.inner.lock();
+        let old = inner.settings.clone();
+        inner.settings = settings.clone();
+        old
+    };
+    state.persist_settings(&settings)?;
+    state.refresh_env();
+
+    let caddy_ports_changed =
+        old.http_port != settings.http_port || old.https_port != settings.https_port;
+    if old.dns_port != settings.dns_port {
+        if let Err(err) = dns::restart(&state) {
+            state.notice("warn", err);
+        }
+    }
+
+    if caddy_ports_changed {
+        if state.service_status(ServiceId::Caddy) == Some(services::ServiceStatus::Running) {
+            if let Err(err) = services::restart(&state, ServiceId::Caddy).await {
+                state.notice("warn", format!("Caddy restart failed: {err}"));
+            }
+        } else if let Err(err) = state.write_caddyfile() {
+            state.notice("warn", err);
+        }
+    }
+
+    let mailpit_ports_changed = old.mailpit_smtp_port != settings.mailpit_smtp_port
+        || old.mailpit_ui_port != settings.mailpit_ui_port;
+    if mailpit_ports_changed
+        && state.service_status(ServiceId::Mailpit) == Some(services::ServiceStatus::Running)
+    {
+        if let Err(err) = services::restart(&state, ServiceId::Mailpit).await {
+            state.notice("warn", format!("Mailpit restart failed: {err}"));
+        }
+    }
+
+    if old.mysql_port != settings.mysql_port
+        && state.service_status(ServiceId::Mysql) == Some(services::ServiceStatus::Running)
+    {
+        if let Err(err) = services::restart(&state, ServiceId::Mysql).await {
+            state.notice("warn", format!("MySQL restart failed: {err}"));
+        }
+    }
+
+    state.emit();
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn inspect_project(path: String) -> Result<ProjectInfo, String> {
+    let dir = PathBuf::from(support::shellexpand(path.trim()));
+    sites::inspect(&dir).await
+}
+
+#[tauri::command]
+pub async fn open_site(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let url = {
+        let inner = state.inner.lock();
+        let runtime = inner
+            .sites
+            .get(&id)
+            .ok_or_else(|| "Site not found.".to_string())?;
+        inner.settings.site_url(&runtime.config.domain)
+    };
+    support::open_external(&url)
+}
+
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    support::open_external(&url)
+}
+
+#[tauri::command]
+pub fn open_path(path: String) -> Result<(), String> {
+    support::open_path(&PathBuf::from(support::shellexpand(path.trim())))
+}
+
+#[tauri::command]
+pub fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
+    support::open_path(&state.paths.data_dir)
+}
+
+#[tauri::command]
+pub fn get_logs(
+    state: State<'_, AppState>,
+    source_type: String,
+    source_id: String,
+) -> Vec<crate::logbuf::LogEntry> {
+    state.get_logs(&source_type, &source_id)
+}
+
+#[tauri::command]
+pub fn clear_logs(state: State<'_, AppState>, source_type: String, source_id: String) {
+    state.clear_logs(&source_type, &source_id);
+    state.emit();
+}
+
+#[tauri::command]
+pub fn hide_window(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
+#[tauri::command]
+pub fn set_suppress_hide(state: State<'_, AppState>, suppress: bool) {
+    state
+        .suppress_hide
+        .store(suppress, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn show_window(app: AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+pub async fn install_dns_resolver(state: State<'_, AppState>) -> Result<AppView, String> {
+    let port = state.inner.lock().settings.dns_port;
+    support::install_resolver(port)?;
+    let dns_result = dns::restart(&state);
+    state.refresh_env();
+    state.emit();
+    if let Err(err) = dns_result {
+        return Err(format!(
+            "Resolver installed, but the DNS server failed: {err}"
+        ));
+    }
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn remove_dns_resolver(state: State<'_, AppState>) -> Result<AppView, String> {
+    support::remove_resolver()?;
+    state.refresh_env();
+    state.emit();
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn trust_ca(state: State<'_, AppState>) -> Result<AppView, String> {
+    support::trust_ca(&state.paths.ca_root())?;
+    state.refresh_env();
+    state.emit();
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub async fn restart_dns(state: State<'_, AppState>) -> Result<AppView, String> {
+    dns::restart(&state)?;
+    state.emit();
+    Ok(state.view())
+}
+
+/// Starts the DNS responder and kicks off auto-start services shortly after
+/// launch so the UI can paint first.
+pub fn bootstrap(app: AppHandle) {
+    let state = app.state::<AppState>().inner().clone();
+    crate::control::start(app.clone());
+    if let Err(err) = dns::start(&state) {
+        state.notice("warn", err);
+    }
+    state.refresh_env();
+    state.emit();
+
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let (auto_services, auto_sites, site_ids) = {
+            let inner = state.inner.lock();
+            (
+                inner.settings.auto_start_services,
+                inner.settings.auto_start_sites,
+                inner.sites.keys().cloned().collect::<Vec<_>>(),
+            )
+        };
+
+        if auto_services {
+            for id in [ServiceId::Caddy, ServiceId::Mailpit] {
+                let installed = state.inner.lock().binaries.has(id);
+                if installed {
+                    if let Err(err) = services::start(&state, id).await {
+                        state.notice("warn", format!("{}: {err}", id.as_str()));
+                    }
+                }
+            }
+        }
+        if auto_sites {
+            for id in site_ids {
+                if let Err(err) = sites::start(&state, &id).await {
+                    state.notice("warn", err);
+                }
+            }
+        }
+        state.refresh_env();
+        state.emit();
+    });
+}
