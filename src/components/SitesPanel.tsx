@@ -164,11 +164,11 @@ function SiteCard({
             <IconButton
               label="Cancel"
               onClick={onStop}
-              className="group size-6 text-amber-200/80 hover:bg-rose-500/10 hover:text-rose-300"
+              className="group/cancel size-6 text-amber-200/80 hover:bg-rose-500/10 hover:text-rose-300"
             >
               <span className="relative grid place-items-center">
-                <Spinner className="size-3 transition-opacity group-hover:opacity-0" />
-                <X className="absolute size-3 opacity-0 transition-opacity group-hover:opacity-100" />
+                <Spinner className="size-3 transition-opacity group-hover/cancel:opacity-0" />
+                <X className="absolute size-3 opacity-0 transition-opacity group-hover/cancel:opacity-100" />
               </span>
             </IconButton>
           ) : (
