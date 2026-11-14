@@ -6,6 +6,7 @@ import type {
   LogEntry,
   ProjectInfo,
   Settings,
+  UpdateSitePayload,
 } from "../types";
 
 export const api = {
@@ -13,6 +14,8 @@ export const api = {
   refreshOnboarding: () => invoke<AppState>("refresh_onboarding"),
 
   addSite: (input: AddSitePayload) => invoke<AppState>("add_site", { input }),
+  updateSite: (input: UpdateSitePayload) =>
+    invoke<AppState>("update_site", { input }),
   removeSite: (id: string) => invoke<AppState>("remove_site", { id }),
   startSite: (id: string) => invoke<AppState>("start_site", { id }),
   stopSite: (id: string) => invoke<AppState>("stop_site", { id }),

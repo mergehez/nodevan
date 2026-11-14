@@ -38,6 +38,9 @@ pub struct SiteConfig {
     pub framework: String,
     #[serde(default)]
     pub node_version: Option<String>,
+    /// Served on the LAN expose port so phones can reach this site.
+    #[serde(default)]
+    pub exposed: bool,
     pub created_at: i64,
 }
 
@@ -196,6 +199,7 @@ pub async fn create(
         port,
         framework: detected.framework,
         node_version: node_version().await,
+        exposed: false,
         created_at: Utc::now().timestamp_millis(),
     };
 
@@ -229,6 +233,44 @@ pub async fn create(
 
     state.emit();
     Ok(config)
+}
+
+pub async fn update_site(
+    state: &AppState,
+    id: &str,
+    name: Option<String>,
+    domain: Option<String>,
+    path: Option<String>,
+    start_command: Option<String>,
+    port: Option<u16>,
+) -> Result<(), String> {
+    let was_running = state
+        .inner
+        .lock()
+        .sites
+        .get(id)
+        .map(|runtime| matches!(runtime.status, SiteStatus::Running | SiteStatus::Starting))
+        .unwrap_or(false);
+
+    if was_running {
+        stop(state, id).await?;
+    }
+
+    if let Err(err) = update(state, id, name, domain, path, start_command, port) {
+        if was_running {
+            let _ = start(state, id).await;
+        }
+        return Err(err);
+    }
+
+    if was_running {
+        start(state, id)
+            .await
+            .map_err(|err| format!("Site updated, but restart failed: {err}"))?;
+    }
+
+    state.emit();
+    Ok(())
 }
 
 pub fn update(
@@ -304,7 +346,34 @@ pub fn update(
         runtime.config.port = port;
     }
     drop(inner);
-    state.persist_sites()
+    state.persist_sites()?;
+    // The domain may have changed while the site was stopped, so refresh the
+    // routes even when no restart follows.
+    let state = state.clone();
+    tokio::spawn(async move {
+        let _ = services::apply_caddy(&state).await;
+    });
+    Ok(())
+}
+
+/// Serves one site on the LAN expose port. Only one site is exposed at a time.
+pub fn set_exposed(state: &AppState, id: &str, exposed: bool) -> Result<(), String> {
+    {
+        let mut inner = state.inner.lock();
+        if !inner.sites.contains_key(id) {
+            return Err("Site not found.".to_string());
+        }
+        for (site_id, runtime) in inner.sites.iter_mut() {
+            runtime.config.exposed = exposed && site_id == id;
+        }
+    }
+    state.persist_sites()?;
+    state.emit();
+    let state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = services::apply_caddy(&state).await;
+    });
+    Ok(())
 }
 
 pub fn remove(state: &AppState, id: &str) -> Result<(), String> {
@@ -362,7 +431,7 @@ fn validate_port(
 }
 
 pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
-    let (command_line, cwd, port, generation) = {
+    let (command_line, cwd, port, generation, domain) = {
         let mut inner = state.inner.lock();
         let runtime = inner
             .sites
@@ -393,7 +462,13 @@ pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
             .config
             .start_command
             .replace("{port}", &runtime.config.port.to_string());
-        (command_line, cwd, runtime.config.port, runtime.generation)
+        (
+            command_line,
+            cwd,
+            runtime.config.port,
+            runtime.generation,
+            runtime.config.domain.clone(),
+        )
     };
 
     let mut command = Command::new("/bin/zsh");
@@ -407,6 +482,9 @@ pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
         .env("NO_COLOR", "1")
         .env("FORCE_COLOR", "0")
         .env("CLICOLOR", "0")
+        // Vite 6+ blocks unknown Host headers by default. This hidden env var
+        // adds the .test domain without modifying the user's vite.config.
+        .env("__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS", &domain)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

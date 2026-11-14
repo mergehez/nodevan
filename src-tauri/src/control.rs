@@ -215,6 +215,22 @@ async fn dispatch(
                 .map_err(|err| ControlError::failed(err.to_string()))?;
             Ok(json!({ "site": site_by_id(state, &site.config.id)? }))
         }
+        "sites.update" | "edit" => {
+            let site = resolve_site(state, &site_key(&request.params)?)?;
+            let params = &request.params;
+            sites::update_site(
+                state,
+                &site.config.id,
+                param_opt_str(params, "name"),
+                param_opt_str(params, "domain"),
+                param_opt_str(params, "path"),
+                param_opt_str(params, "startCommand"),
+                param_u16(params, "port"),
+            )
+            .await
+            .map_err(|err| ControlError::failed(err.to_string()))?;
+            Ok(json!({ "site": site_by_id(state, &site.config.id)? }))
+        }
         "sites.restart" => {
             let site = resolve_site(state, &site_key(&request.params)?)?;
             sites::restart(state, &site.config.id)

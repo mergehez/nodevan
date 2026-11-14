@@ -120,6 +120,13 @@ The process is launched through `/bin/zsh -lc` in its own process group so
 running once the assigned port accepts connections, and flags crashes or
 60-second readiness timeouts. Stopping a site removes its Caddy route.
 
+## Vite and `.test` hosts
+
+Nodevan injects `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<site-domain>` into every
+dev-server process. Vite 6+/8 therefore accepts the `.test` Host header without
+editing `vite.config.ts`. Restart a site once after upgrading so its process gets
+the variable.
+
 ## Services
 
 | Service   | Default ports | Notes |
@@ -182,6 +189,7 @@ nodevan doctor --json             # diagnostics for support and agents
 nodevan park ~/code/store-api --start
 nodevan list --json
 nodevan logs store-api.test --json --follow
+nodevan edit store-api.test --port 4200 --domain store-api.test
 nodevan sites stop store-api.test
 nodevan sites remove store-api.test
 

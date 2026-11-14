@@ -114,6 +114,7 @@ function help() {
   console.log("  link [name]                  Park the current folder (alias: l)");
   console.log("  unlink [name]                Remove a site");
   console.log("  start|stop|restart <name>    Control a dev server");
+  console.log("  edit <name>                  Change domain, port, name or command");
   console.log("  logs <name> [--follow]       Stream or read site logs");
   console.log("  open [name]                  Show the app or open a site (alias: o)");
   console.log("");
@@ -480,6 +481,11 @@ async function main() {
         await unpark(rest[1]);
         return;
       }
+      if (action === "edit" || action === "update") {
+        const key = check(rest[1], "sites edit requires a site name.");
+        await editSite(key);
+        return;
+      }
       if (["start", "stop", "restart"].includes(action)) {
         const key = check(rest[1], `sites ${action} requires a site name.`);
         const result = await request(`sites.${action}`, { id: key });
@@ -506,6 +512,11 @@ async function main() {
         const services = await request("services.list");
         if (flags.json) printJson(services);
         else printServiceList(services);
+        return;
+      }
+      if (action === "edit" || action === "update") {
+        const key = check(rest[1], "sites edit requires a site name.");
+        await editSite(key);
         return;
       }
       if (["start", "stop", "restart"].includes(action)) {
@@ -537,6 +548,9 @@ async function main() {
       return;
     case "unlink":
       await unpark(rest[0]);
+      return;
+    case "edit":
+      await editSite(rest[0]);
       return;
     case "start":
     case "stop":
@@ -688,6 +702,30 @@ async function park(explicitPath, domain, forcedName) {
   if (flags.json) printJson(result);
   else {
     console.log(`${c.green("parked")} ${result.site.domain}  ${c.dim(`:${result.site.port}`)}  ${c.dim(result.site.path)}`);
+  }
+}
+
+async function editSite(key) {
+  const target = check(key, "edit requires a site name.");
+  const params = { id: target };
+  if (options.domain) params.domain = options.domain;
+  if (options.name) params.name = options.name;
+  if (options.port) params.port = Number(options.port);
+  if (options.command) params.startCommand = options.command;
+  if (Object.keys(params).length === 1) {
+    throw new CliError(
+      "usage",
+      "edit needs at least one of --domain, --port, --name or --command.",
+      2,
+    );
+  }
+  const result = await request("sites.update", params);
+  if (flags.json) printJson(result);
+  else {
+    const site = result.site;
+    console.log(
+      `${c.green("edited")} ${site.domain}  ${c.dim(`:${site.port}`)}  ${c.dim(site.status)}`,
+    );
   }
 }
 

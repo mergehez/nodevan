@@ -111,3 +111,12 @@ export interface AddSitePayload {
   port?: number;
   autoStart: boolean;
 }
+
+export interface UpdateSitePayload {
+  id: string;
+  name?: string;
+  domain?: string;
+  path?: string;
+  startCommand?: string;
+  port?: number;
+}

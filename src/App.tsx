@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AddSiteModal } from "./components/AddSiteModal";
+import { EditSiteModal } from "./components/EditSiteModal";
 import { Header } from "./components/Header";
 import { LogDrawer } from "./components/LogDrawer";
 import { OnboardingBanner } from "./components/OnboardingBanner";
@@ -57,6 +58,7 @@ export default function App() {
   const [busyService, setBusyService] = useState<string | null>(null);
   const [busySite, setBusySite] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Site | null>(null);
+  const [editTarget, setEditTarget] = useState<Site | null>(null);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
@@ -325,6 +327,17 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           onApply={applyState}
           onNotice={notify}
+        />
+      ) : null}
+
+      {editTarget ? (
+        <EditSiteModal
+          site={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={(next) => {
+            applyState(next);
+            notify("info", "Site updated.");
+          }}
         />
       ) : null}
 

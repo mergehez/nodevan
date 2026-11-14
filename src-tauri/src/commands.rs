@@ -67,7 +67,7 @@ pub async fn update_site(
     state: State<'_, AppState>,
     input: UpdateSiteInput,
 ) -> Result<AppView, String> {
-    sites::update(
+    sites::update_site(
         &state,
         &input.id,
         input.name,
@@ -75,8 +75,8 @@ pub async fn update_site(
         input.path,
         input.start_command,
         input.port,
-    )?;
-    state.emit();
+    )
+    .await?;
     Ok(state.view())
 }
 

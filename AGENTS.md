@@ -49,6 +49,9 @@ npm run tauri build -- --debug --bundles app   # packaging check
   `seq`. Do not drop the `seq` field.
 - Sites run in their own process group via `/bin/zsh -lc`; always terminate the
   group, not only the shell PID.
+- The site start environment includes
+  `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<domain>`; keep it when changing the
+  process spawn so Vite accepts `.test` hosts.
 - The Caddyfile is generated from running sites and reloaded through
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
 - Keep the Rust core lean and the bundle small; avoid new heavyweight crates.
