@@ -160,6 +160,21 @@ Only one site is exposed at a time; exposing another site moves it. The public
 `.test` routes keep rejecting non-loopback clients, and exposure survives
 restarts until you turn it off.
 
+### Public tunnels (cloudflared)
+
+The share dialog can also open a Cloudflare quick tunnel, which gives you a
+public `https://….trycloudflare.com` URL that works on any network, including
+cellular. Nodevan downloads the official `cloudflared` build into
+`~/Library/Application Support/Nodevan/bin/` on first use (no Cloudflare account
+needed) and manages the process for you. Override the binary in
+**Settings → Tools → cloudflared`.
+
+Quick tunnels are public while running, get a new URL on every start, and are
+meant for short testing sessions. Requests are forwarded to the site with its
+`.test` Host header, so Vite accepts them; app-generated absolute URLs still come
+from your own `APP_URL`, so set that to the tunnel URL if your framework
+redirects.
+
 ### Editor integration
 
 Each site's “…” menu can open the project folder in an editor. Nodevan
@@ -223,6 +238,7 @@ nodevan list --json
 nodevan logs store-api.test --json --follow
 nodevan edit store-api.test --port 4200 --domain store-api.test
 nodevan editor store-api.test     # open the project folder in your editor
+nodevan tunnel store-api.test     # public cloudflared URL
 nodevan sites stop store-api.test
 nodevan sites remove store-api.test
 

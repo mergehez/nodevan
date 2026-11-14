@@ -9,6 +9,7 @@ mod sites;
 mod state;
 mod support;
 mod tray;
+mod tunnel;
 
 use tauri::{Manager, WindowEvent};
 
@@ -90,6 +91,8 @@ pub fn run() {
             commands::open_site,
             commands::open_site_in_editor,
             commands::set_site_exposed,
+            commands::start_tunnel,
+            commands::stop_tunnel,
             commands::open_url,
             commands::open_path,
             commands::open_data_dir,

@@ -31,6 +31,7 @@ pub struct Inner {
     pub binaries: Binaries,
     pub onboarding: Onboarding,
     pub dns: DnsRuntime,
+    pub tunnel: Option<crate::tunnel::TunnelRuntime>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -64,6 +65,7 @@ pub struct AppView {
     pub version: String,
     /// Resolved editor name for "Open in …" actions.
     pub editor_label: Option<String>,
+    pub tunnel: Option<crate::tunnel::TunnelView>,
 }
 
 impl AppState {
@@ -109,6 +111,7 @@ impl AppState {
                 service_logs,
                 binaries: Binaries::default(),
                 onboarding: Onboarding::default(),
+                tunnel: None,
                 dns: DnsRuntime {
                     port: dns_port,
                     ..DnsRuntime::default()
@@ -182,6 +185,7 @@ impl AppState {
                 .editor
                 .as_ref()
                 .map(|editor| editor.label.clone()),
+            tunnel: inner.tunnel.as_ref().map(|tunnel| tunnel.view()),
             dns: DnsView {
                 port: inner.dns.port,
                 running: inner.dns.running,
@@ -324,6 +328,12 @@ impl AppState {
         inner.dns.running = false;
 
         let mut pids: Vec<u32> = Vec::new();
+        if let Some(mut tunnel) = inner.tunnel.take() {
+            tunnel.generation = tunnel.generation.wrapping_add(1);
+            if let Some(pid) = tunnel.pid {
+                pids.push(pid);
+            }
+        }
         for runtime in inner.sites.values_mut() {
             runtime.generation = runtime.generation.wrapping_add(1);
             if let Some(pid) = runtime.pid.take() {

@@ -24,7 +24,7 @@ import {
 } from "./primitives";
 
 type PortKey = "http" | "https" | "dns" | "smtp" | "ui" | "mysql" | "expose";
-type BinKey = "caddy" | "mailpit" | "mysql";
+type BinKey = "caddy" | "mailpit" | "mysql" | "cloudflared";
 
 function parsePort(value: string, label: string) {
   const port = Number(value);
@@ -93,6 +93,7 @@ export function SettingsModal({
     caddy: settings.caddyBin ?? "",
     mailpit: settings.mailpitBin ?? "",
     mysql: settings.mysqlBin ?? "",
+    cloudflared: settings.cloudflaredBin ?? "",
   });
   const [mysqlDataDir, setMysqlDataDir] = useState(settings.mysqlDataDir ?? "");
   const [editor, setEditor] = useState(settings.editor ?? "");
@@ -149,6 +150,7 @@ export function SettingsModal({
         mysqlBin: bins.mysql.trim() || null,
         mysqlDataDir: mysqlDataDir.trim() || null,
         editor: editor.trim() || null,
+        cloudflaredBin: bins.cloudflared.trim() || null,
         autoStartServices: autoServices,
         autoStartSites: autoSites,
       };
@@ -437,6 +439,41 @@ export function SettingsModal({
               Point this at DBngin's data folder to keep your existing databases. Stop the
               other MySQL before starting Nodevan's.
             </p>
+            <Field
+              label="cloudflared"
+              hint={<span className="text-zinc-500">public tunnels</span>}
+            >
+              <div className="flex gap-1">
+                <input
+                  value={bins.cloudflared}
+                  onChange={(event) =>
+                    setBins((current) => ({ ...current, cloudflared: event.target.value }))
+                  }
+                  placeholder="Auto-download on first use"
+                  spellCheck={false}
+                  className={cn(inputClass, "h-7 flex-1 font-mono text-[9.5px]")}
+                />
+                <IconButton
+                  label="Choose cloudflared binary"
+                  onClick={() => browseBinary("cloudflared")}
+                  className="size-7"
+                >
+                  <FolderOpen className="size-3" />
+                </IconButton>
+                {bins.cloudflared ? (
+                  <IconButton
+                    label="Clear cloudflared path"
+                    onClick={() =>
+                      setBins((current) => ({ ...current, cloudflared: "" }))
+                    }
+                    danger
+                    className="size-7"
+                  >
+                    <Trash2 className="size-3" />
+                  </IconButton>
+                ) : null}
+              </div>
+            </Field>
             {!onboarding.mysqlInstalled ? (
               <p className="text-[9.5px] leading-snug text-zinc-400">
                 Install MySQL with <span className="font-mono text-zinc-300">brew install mysql</span>{" "}

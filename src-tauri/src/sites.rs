@@ -387,6 +387,7 @@ pub fn set_exposed(state: &AppState, id: &str, exposed: bool) -> Result<(), Stri
 }
 
 pub fn remove(state: &AppState, id: &str) -> Result<(), String> {
+    crate::tunnel::stop_for_site(state, id);
     let pid = {
         let mut inner = state.inner.lock();
         let Some(runtime) = inner.sites.remove(id) else {
@@ -543,6 +544,7 @@ pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
 }
 
 pub async fn stop(state: &AppState, id: &str) -> Result<(), String> {
+    crate::tunnel::stop_for_site(state, id);
     let pid = {
         let mut inner = state.inner.lock();
         let runtime = inner

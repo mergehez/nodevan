@@ -1,87 +1,201 @@
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Check, Copy, Smartphone, WifiOff } from "lucide-react";
-import type { Site } from "../types";
+import { Check, Cloud, Copy, Loader2, Smartphone, Wifi, WifiOff } from "lucide-react";
+import type { Site, TunnelState } from "../types";
 import { Button, Modal } from "./primitives";
+
+function QrBlock({ url, label }: { url: string; label: string }) {
+  return (
+    <div className="flex justify-center">
+      <div className="rounded-2xl bg-white p-2.5 shadow-[0_18px_40px_-18px_rgba(0,0,0,0.8)]">
+        <QRCodeSVG
+          value={url}
+          size={132}
+          marginSize={0}
+          bgColor="#ffffff"
+          fgColor="#0B1220"
+          aria-label={`${label} QR code`}
+          title={label}
+        />
+      </div>
+    </div>
+  );
+}
+
+function UrlRow({
+  url,
+  icon,
+  copied,
+  onCopy,
+}: {
+  url: string;
+  icon: React.ReactNode;
+  copied: boolean;
+  onCopy: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-1.5 rounded-xl border border-white/[0.07] bg-black/25 px-2 py-1.5">
+      {icon}
+      <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-zinc-200">
+        {url}
+      </span>
+      <Button onClick={onCopy} className="h-6 shrink-0 px-1.5 text-[9.5px]">
+        {copied ? <Check className="size-2.5" /> : <Copy className="size-2.5" />}
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  );
+}
 
 export function ExposeModal({
   site,
+  tunnel,
   onClose,
-  onStop,
+  onToggleLan,
+  onStartTunnel,
+  onStopTunnel,
 }: {
   site: Site;
+  tunnel: TunnelState | null;
   onClose: () => void;
-  onStop: () => void;
+  onToggleLan: (exposed: boolean) => void;
+  onStartTunnel: () => void;
+  onStopTunnel: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
-  const url = site.exposeUrl;
+  const [copied, setCopied] = useState<string | null>(null);
+  const lanUrl = site.exposeUrl;
+  const tunnelUrl = tunnel?.status === "running" ? tunnel.url : null;
+  const tunnelStarting = tunnel?.status === "starting";
+  const tunnelError = tunnel?.status === "error" ? tunnel.error : null;
 
-  const copy = async () => {
-    if (!url) return;
+  const copy = async (key: string, url: string) => {
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      setCopied(key);
+      window.setTimeout(() => setCopied((value) => (value === key ? null : value)), 1600);
     } catch {
-      setCopied(false);
+      setCopied(null);
     }
   };
 
   return (
     <Modal
-      title="Expose to devices in LAN"
-      subtitle={`${site.domain} is served to any device on this Wi-Fi.`}
+      title="Share with other devices"
+      subtitle={`${site.domain} · port ${site.port}`}
       onClose={onClose}
       footer={
-        <>
-          <Button onClick={onStop} variant="danger">
-            <WifiOff className="size-3" />
-            Stop exposing
-          </Button>
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        </>
+        <Button variant="primary" onClick={onClose}>
+          Done
+        </Button>
       }
     >
-      {url ? (
-        <div className="space-y-3">
-          <div className="flex justify-center">
-            <div className="rounded-2xl bg-white p-3 shadow-[0_18px_40px_-18px_rgba(0,0,0,0.8)]">
-              <QRCodeSVG
-                value={url}
-                size={168}
-                marginSize={0}
-                bgColor="#ffffff"
-                fgColor="#0B1220"
-                aria-label={`QR code for ${url}`}
-                title={`Open ${site.domain}`}
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 rounded-xl border border-white/[0.07] bg-black/25 px-2 py-1.5">
-            <Smartphone className="size-3 shrink-0 text-cyan-300/80" />
-            <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-cyan-100/90">
-              {url}
+      <div className="space-y-3">
+        <section className="rounded-xl border border-white/[0.07] bg-white/[0.018] p-2.5">
+          <div className="flex items-center gap-2">
+            <Wifi className="size-3.5 text-emerald-300/80" />
+            <p className="flex-1 text-[11px] font-medium text-zinc-200">On your network</p>
+            <span className="text-[9px] text-zinc-500">
+              {site.exposed ? "sharing" : "off"}
             </span>
-            <Button onClick={copy} className="h-6 shrink-0 px-1.5 text-[9.5px]">
-              {copied ? <Check className="size-2.5" /> : <Copy className="size-2.5" />}
-              {copied ? "Copied" : "Copy"}
-            </Button>
           </div>
 
-          <p className="text-center text-[9.5px] leading-snug text-zinc-500">
-            Scan the code or open the URL on your phone. Plain HTTP on your local
-            network only.
-          </p>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-amber-300/20 bg-amber-400/[0.07] px-2.5 py-2 text-[10px] leading-relaxed text-amber-100/90">
-          Nodevan could not find a LAN address. Connect this Mac to Wi-Fi or
-          Ethernet, then try again.
-        </div>
-      )}
+          <div className="mt-2 space-y-2">
+            {lanUrl ? (
+              <>
+                <QrBlock url={lanUrl} label={`${site.domain} on your network`} />
+                <UrlRow
+                  url={lanUrl}
+                  icon={<Smartphone className="size-3 shrink-0 text-emerald-300/80" />}
+                  copied={copied === "lan"}
+                  onCopy={() => void copy("lan", lanUrl)}
+                />
+                <Button
+                  onClick={() => onToggleLan(false)}
+                  variant="ghost"
+                  className="h-6 w-full text-[9.5px]"
+                >
+                  <WifiOff className="size-2.5" />
+                  Stop sharing on LAN
+                </Button>
+              </>
+            ) : site.exposed ? (
+              <p className="rounded-lg border border-amber-300/20 bg-amber-400/[0.07] px-2 py-1.5 text-[9.5px] leading-relaxed text-amber-100/90">
+                No LAN address found. Connect this Mac to Wi-Fi or Ethernet and try again.
+              </p>
+            ) : (
+              <Button
+                onClick={() => onToggleLan(true)}
+                variant="secondary"
+                className="h-7 w-full text-[10px]"
+              >
+                <Wifi className="size-3" />
+                Expose on LAN
+              </Button>
+            )}
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-white/[0.07] bg-white/[0.018] p-2.5">
+          <div className="flex items-center gap-2">
+            <Cloud className="size-3.5 text-cyan-300/80" />
+            <p className="flex-1 text-[11px] font-medium text-zinc-200">Public link</p>
+            <span className="text-[9px] text-zinc-500">
+              {tunnelUrl ? "live" : tunnelStarting ? "starting" : "off"}
+            </span>
+          </div>
+
+          <div className="mt-2 space-y-2">
+            {tunnelUrl ? (
+              <>
+                <QrBlock url={tunnelUrl} label={`${site.domain} public link`} />
+                <UrlRow
+                  url={tunnelUrl}
+                  icon={<Cloud className="size-3 shrink-0 text-cyan-300/80" />}
+                  copied={copied === "tunnel"}
+                  onCopy={() => void copy("tunnel", tunnelUrl)}
+                />
+                <Button
+                  onClick={onStopTunnel}
+                  variant="ghost"
+                  className="h-6 w-full text-[9.5px]"
+                >
+                  <WifiOff className="size-2.5" />
+                  Stop tunnel
+                </Button>
+              </>
+            ) : tunnelStarting ? (
+              <div className="flex items-center justify-center gap-2 py-4 text-[10px] text-zinc-400">
+                <Loader2 className="size-3.5 animate-spin" />
+                Starting tunnel… the first run downloads cloudflared.
+              </div>
+            ) : (
+              <>
+                <p className="text-[9.5px] leading-relaxed text-zinc-500">
+                  Opens an <span className="text-zinc-300">https://….trycloudflare.com</span>{" "}
+                  address that works on any network, including cellular.
+                </p>
+                {tunnelError ? (
+                  <p className="rounded-lg border border-rose-400/15 bg-rose-500/[0.07] px-2 py-1.5 text-[9.5px] leading-relaxed text-rose-200">
+                    {tunnelError}
+                  </p>
+                ) : null}
+                <Button
+                  onClick={onStartTunnel}
+                  variant="cyan"
+                  className="h-7 w-full text-[10px]"
+                >
+                  <Cloud className="size-3" />
+                  {tunnelError ? "Try again" : "Start public tunnel"}
+                </Button>
+              </>
+            )}
+          </div>
+        </section>
+
+        <p className="text-center text-[9px] leading-snug text-zinc-500">
+          Quick tunnels are public while running and get a new URL each time.
+        </p>
+      </div>
     </Modal>
   );
 }

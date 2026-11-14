@@ -223,6 +223,24 @@ export default function App() {
     }
   };
 
+  const startTunnel = async (site: Site) => {
+    try {
+      const next = await api.startTunnel(site.id);
+      applyState(next);
+    } catch (error) {
+      notify("error", errorText(error));
+    }
+  };
+
+  const stopTunnel = async () => {
+    try {
+      const next = await api.stopTunnel();
+      applyState(next);
+    } catch (error) {
+      notify("error", errorText(error));
+    }
+  };
+
   const openInEditor = (site: Site) => {
     void api
       .openInEditor(site.id)
@@ -372,12 +390,18 @@ export default function App() {
 
       {exposeTarget ? (
         <ExposeModal
-          site={exposeTarget}
+          site={
+            state.sites.find((site) => site.id === exposeTarget.id) ?? exposeTarget
+          }
+          tunnel={
+            state.tunnel && state.tunnel.siteId === exposeTarget.id
+              ? state.tunnel
+              : null
+          }
           onClose={() => setExposeTarget(null)}
-          onStop={() => {
-            void toggleExpose(exposeTarget, false);
-            setExposeTarget(null);
-          }}
+          onToggleLan={(exposed) => void toggleExpose(exposeTarget, exposed)}
+          onStartTunnel={() => void startTunnel(exposeTarget)}
+          onStopTunnel={() => void stopTunnel()}
         />
       ) : null}
 

@@ -33,6 +33,9 @@ export const api = {
   openSite: (id: string) => invoke<void>("open_site", { id }),
   setSiteExposed: (siteId: string, exposed: boolean) =>
     invoke<AppState>("set_site_exposed", { siteId, exposed }),
+  startTunnel: (siteId: string) =>
+    invoke<AppState>("start_tunnel", { siteId }),
+  stopTunnel: () => invoke<AppState>("stop_tunnel"),
   openInEditor: (siteId: string) =>
     invoke<void>("open_site_in_editor", { siteId }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),

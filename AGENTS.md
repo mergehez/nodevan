@@ -57,6 +57,9 @@ npm run tauri build -- --debug --bundles app   # packaging check
 - One site at a time may set `exposed`; the Caddyfile then adds a plain-HTTP
   listener on `settings.exposePort` without the loopback guard. Keep that guard
   on the `.test` virtual hosts.
+- Public tunnels live in `tunnel.rs`: one at a time, `cloudflared` downloaded to
+  `data_dir/bin` on first use, URL parsed from stderr, stopped with the site,
+  the app, or a new tunnel. Keep `--http-host-header <domain>` so Vite accepts it.
 - `settings.editor` holds a command, absolute path or `.app` bundle; when empty,
   `support::resolve_editor` picks VS Code and then VS Code Insiders. The resolved
   label travels as `AppState.editorLabel` and drives the site “…” menu.

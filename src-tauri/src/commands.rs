@@ -197,6 +197,19 @@ pub async fn set_site_exposed(
 }
 
 #[tauri::command]
+pub async fn start_tunnel(state: State<'_, AppState>, site_id: String) -> Result<AppView, String> {
+    crate::tunnel::start(&state, &site_id).await?;
+    state.emit();
+    Ok(state.view())
+}
+
+#[tauri::command]
+pub fn stop_tunnel(state: State<'_, AppState>) -> Result<AppView, String> {
+    crate::tunnel::stop(&state);
+    Ok(state.view())
+}
+
+#[tauri::command]
 pub fn open_site_in_editor(state: State<'_, AppState>, site_id: String) -> Result<(), String> {
     let (path, editor) = {
         let inner = state.inner.lock();

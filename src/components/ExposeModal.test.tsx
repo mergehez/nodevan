@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { ExposeModal } from "./ExposeModal";
-import type { Site } from "../types";
+import type { Site, TunnelState } from "../types";
 
 function site(overrides: Partial<Site> = {}): Site {
   return {
@@ -25,31 +25,72 @@ function site(overrides: Partial<Site> = {}): Site {
   };
 }
 
+function tunnel(overrides: Partial<TunnelState> = {}): TunnelState {
+  return {
+    siteId: "abc",
+    url: null,
+    status: "starting",
+    error: null,
+    ...overrides,
+  };
+}
+
+function renderModal(overrides: { site?: Partial<Site>; tunnel?: TunnelState | null } = {}) {
+  return render(
+    <ExposeModal
+      site={site(overrides.site)}
+      tunnel={overrides.tunnel ?? null}
+      onClose={() => {}}
+      onToggleLan={() => {}}
+      onStartTunnel={() => {}}
+      onStopTunnel={() => {}}
+    />,
+  );
+}
+
 afterEach(cleanup);
 
 describe("ExposeModal", () => {
   it("shows the LAN URL with a QR code", () => {
-    const { container } = render(
-      <ExposeModal site={site()} onClose={() => {}} onStop={() => {}} />,
-    );
+    const { container } = renderModal();
 
     expect(screen.getByText("http://192.168.1.42:8090")).toBeTruthy();
-    expect(screen.getByText(/store-api\.test is served/i)).toBeTruthy();
-    const qr = container.querySelector("svg[aria-label*='QR code']");
-    expect(qr).toBeTruthy();
-    expect(qr?.querySelector("path")).toBeTruthy();
+    expect(screen.getByText(/store-api\.test · port 4100/)).toBeTruthy();
+    expect(container.querySelector("svg[aria-label*='on your network QR code']")).toBeTruthy();
   });
 
   it("explains when no LAN address is available", () => {
-    render(
-      <ExposeModal
-        site={site({ exposeUrl: null })}
-        onClose={() => {}}
-        onStop={() => {}}
-      />,
-    );
+    renderModal({ site: { exposeUrl: null } });
 
-    expect(screen.getByText(/could not find a LAN address/i)).toBeTruthy();
+    expect(screen.getByText(/no LAN address found/i)).toBeTruthy();
     expect(screen.queryByText("http://192.168.1.42:8090")).toBeNull();
+  });
+
+  it("shows the public tunnel URL and QR once running", () => {
+    const { container } = renderModal({
+      tunnel: tunnel({
+        status: "running",
+        url: "https://quick-fox-lake.trycloudflare.com",
+      }),
+    });
+
+    expect(screen.getByText("https://quick-fox-lake.trycloudflare.com")).toBeTruthy();
+    expect(container.querySelector("svg[aria-label*='public link QR code']")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /stop tunnel/i })).toBeTruthy();
+  });
+
+  it("shows a starting state while cloudflared boots", () => {
+    renderModal({ tunnel: tunnel({ status: "starting" }) });
+
+    expect(screen.getByText(/starting tunnel/i)).toBeTruthy();
+  });
+
+  it("shows the tunnel error with a retry action", () => {
+    renderModal({
+      tunnel: tunnel({ status: "error", error: "Could not download cloudflared" }),
+    });
+
+    expect(screen.getByText("Could not download cloudflared")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
   });
 });

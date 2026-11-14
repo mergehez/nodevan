@@ -117,6 +117,7 @@ function help() {
   console.log("  edit <name>                  Change domain, port, name or command");
   console.log("  editor <name>                Open a site folder in your editor");
   console.log("  expose|unexpose <name>       Share a site on your LAN (phone testing)");
+  console.log("  tunnel|untunnel <name>       Open a public cloudflared quick tunnel");
   console.log("  logs <name> [--follow]       Stream or read site logs");
   console.log("  open [name]                  Show the app or open a site (alias: o)");
   console.log("");
@@ -571,6 +572,12 @@ async function main() {
     case "unexpose":
       await exposeSite(rest[0], false);
       return;
+    case "tunnel":
+      await tunnelSite(rest[0], true);
+      return;
+    case "untunnel":
+      await tunnelSite(rest[0], false);
+      return;
     case "start":
     case "stop":
     case "restart": {
@@ -731,6 +738,36 @@ async function exposeSite(key, enabled) {
   else if (!enabled) console.log(`${c.green("hidden")} ${result.site.domain}`);
   else if (result.url) console.log(`${c.green("exposed")} ${result.url}  ${c.dim("on your network")}`);
   else console.log(`${c.green("exposed")} ${result.site.domain}  ${c.dim("no LAN address found")}`);
+}
+
+async function tunnelSite(key, enabled) {
+  const target = check(key, `${enabled ? "tunnel" : "untunnel"} requires a site name.`);
+  const result = await request("sites.tunnel", { id: target, enabled });
+  if (!enabled) {
+    if (flags.json) printJson(result);
+    else console.log(`${c.green("closed")} ${result.site.domain} tunnel`);
+    return;
+  }
+  let url = result.tunnel?.url ?? null;
+  for (let attempt = 0; attempt < 120 && !url; attempt += 1) {
+    if (result.tunnel?.status === "error") break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const view = await request("status");
+    const tunnel = view.tunnel;
+    if (tunnel?.siteId === result.site.id) {
+      result.tunnel = tunnel;
+      if (tunnel.status === "error") break;
+      url = tunnel.url ?? null;
+    }
+  }
+  if (flags.json) {
+    printJson(result);
+    return;
+  }
+  if (url) console.log(`${c.green("tunnel")} ${url}  ${c.dim("public")}`);
+  else if (result.tunnel?.status === "error")
+    throw new CliError("operation_failed", result.tunnel.error ?? "Tunnel failed.", 5);
+  else console.log(`${c.green("tunnel")} starting… check \`nodevan status\``);
 }
 
 async function openEditor(key) {

@@ -19,6 +19,8 @@ pub struct Settings {
     pub mysql_bin: Option<String>,
     /// Editor command or app bundle. Empty auto-detects VS Code / Insiders.
     pub editor: Option<String>,
+    /// cloudflared binary. Empty uses the downloaded copy or `$PATH`.
+    pub cloudflared_bin: Option<String>,
     /// Optional MySQL data folder. Empty means Nodevan's own `mysql-data`.
     pub mysql_data_dir: Option<String>,
     pub auto_start_services: bool,
@@ -39,6 +41,7 @@ impl Default for Settings {
             mailpit_bin: None,
             mysql_bin: None,
             editor: None,
+            cloudflared_bin: None,
             mysql_data_dir: None,
             auto_start_services: true,
             auto_start_sites: false,

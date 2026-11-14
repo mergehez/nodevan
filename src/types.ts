@@ -15,6 +15,7 @@ export interface Settings {
   mysqlBin: string | null;
   mysqlDataDir: string | null;
   editor: string | null;
+  cloudflaredBin: string | null;
   autoStartServices: boolean;
   autoStartSites: boolean;
 }
@@ -72,6 +73,14 @@ export interface AppState {
   dataDir: string;
   version: string;
   editorLabel: string | null;
+  tunnel: TunnelState | null;
+}
+
+export interface TunnelState {
+  siteId: string;
+  url: string | null;
+  status: "starting" | "running" | "error";
+  error: string | null;
 }
 
 export interface LogEntry {

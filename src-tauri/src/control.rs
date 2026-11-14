@@ -213,6 +213,21 @@ async fn dispatch(
                 "url": view.expose_url,
             }))
         }
+        "sites.tunnel" => {
+            let site = resolve_site(state, &site_key(&request.params)?)?;
+            let enabled = param_bool(&request.params, "enabled").unwrap_or(true);
+            if enabled {
+                crate::tunnel::start(state, &site.config.id)
+                    .await
+                    .map_err(|err| ControlError::failed(err.to_string()))?;
+            } else {
+                crate::tunnel::stop(state);
+            }
+            Ok(json!({
+                "site": site_by_id(state, &site.config.id)?,
+                "tunnel": state.view().tunnel,
+            }))
+        }
         "sites.start" => {
             let site = resolve_site(state, &site_key(&request.params)?)?;
             sites::start(state, &site.config.id)
