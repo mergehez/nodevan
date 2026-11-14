@@ -200,7 +200,11 @@ pub fn port_problem(port: u16, wildcard: bool) -> Option<PortProblem> {
 }
 
 pub fn is_port_free(port: u16) -> bool {
-    port_problem(port, false).is_none()
+    // On macOS a process bound to `0.0.0.0:<port>` still lets us bind
+    // `127.0.0.1:<port>` (both sockets set SO_REUSEADDR), so the bind probe
+    // alone says "free" while requests reach the other process. Probing the
+    // loopback address catches those wildcard listeners.
+    port_problem(port, false).is_none() && !port_open(port)
 }
 
 pub fn port_open(port: u16) -> bool {
@@ -477,6 +481,15 @@ mod tests {
     fn quotes_shell_arguments() {
         assert_eq!(shell_quote("a b"), "'a b'");
         assert_eq!(shell_quote("it's"), "'it'\\''s'");
+    }
+
+    #[test]
+    fn reports_wildcard_listeners_as_busy() {
+        // A listener on 0.0.0.0 still allows a loopback bind on macOS, but the
+        // port must be treated as taken so sites do not silently drift.
+        let listener = TcpListener::bind(("0.0.0.0", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(!is_port_free(port));
     }
 
     #[test]
