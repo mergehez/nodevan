@@ -20,7 +20,7 @@ function site(overrides: Partial<Site> = {}): Site {
     error: null,
     url: "https://store-api.test",
     exposed: true,
-    exposeUrl: "http://192.168.1.42:8090",
+    exposeUrl: "https://192.168.1.42:8090",
     ...overrides,
   };
 }
@@ -54,8 +54,9 @@ describe("ExposeModal", () => {
   it("shows the LAN URL with a QR code", () => {
     const { container } = renderModal();
 
-    expect(screen.getByText("http://192.168.1.42:8090")).toBeTruthy();
+    expect(screen.getByText("https://192.168.1.42:8090")).toBeTruthy();
     expect(screen.getByText(/store-api\.test · port 4100/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /save ca for phone/i })).toBeTruthy();
     expect(container.querySelector("svg[aria-label*='on your network QR code']")).toBeTruthy();
   });
 
@@ -63,7 +64,7 @@ describe("ExposeModal", () => {
     renderModal({ site: { exposeUrl: null } });
 
     expect(screen.getByText(/no LAN address found/i)).toBeTruthy();
-    expect(screen.queryByText("http://192.168.1.42:8090")).toBeNull();
+    expect(screen.queryByText("https://192.168.1.42:8090")).toBeNull();
   });
 
   it("shows the public tunnel URL and QR once running", () => {

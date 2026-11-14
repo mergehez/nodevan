@@ -368,6 +368,15 @@ pub fn update(
 
 /// Serves one site on the LAN expose port. Only one site is exposed at a time.
 pub fn set_exposed(state: &AppState, id: &str, exposed: bool) -> Result<(), String> {
+    if exposed {
+        if support::lan_ip().is_none() {
+            return Err("No LAN address found. Connect this Mac to Wi-Fi or Ethernet.".to_string());
+        }
+        let port = state.inner.lock().settings.expose_port;
+        if !support::is_port_free(port) {
+            return Err(format!("Port {port} is already in use."));
+        }
+    }
     {
         let mut inner = state.inner.lock();
         if !inner.sites.contains_key(id) {

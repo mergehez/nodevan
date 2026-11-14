@@ -55,6 +55,7 @@ export const api = {
   installDnsResolver: () => invoke<AppState>("install_dns_resolver"),
   removeDnsResolver: () => invoke<AppState>("remove_dns_resolver"),
   trustCa: () => invoke<AppState>("trust_ca"),
+  exportCa: (path: string) => invoke<void>("export_ca", { path }),
   restartDns: () => invoke<AppState>("restart_dns"),
 };
 

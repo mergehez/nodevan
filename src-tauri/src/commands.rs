@@ -315,6 +315,14 @@ pub async fn remove_dns_resolver(state: State<'_, AppState>) -> Result<AppView, 
 }
 
 #[tauri::command]
+pub fn export_ca(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let source = state.paths.ca_root();
+    std::fs::copy(&source, &path)
+        .map(|_| ())
+        .map_err(|err| format!("Could not save the CA certificate: {err}"))
+}
+
+#[tauri::command]
 pub async fn trust_ca(state: State<'_, AppState>) -> Result<AppView, String> {
     support::trust_ca(&state.paths.ca_root())?;
     state.refresh_env();

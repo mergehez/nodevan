@@ -293,7 +293,12 @@ impl AppState {
                 .collect();
             running.sort_by_key(|site| site.created_at);
             let sites: Vec<SiteConfig> = running.into_iter().cloned().collect();
-            build_caddyfile(&inner.settings, &sites, &self.paths.caddy_storage)
+            build_caddyfile(
+                &inner.settings,
+                &sites,
+                &self.paths.caddy_storage,
+                support::lan_ip().as_deref(),
+            )
         };
         fs::write(&self.paths.caddyfile, &caddyfile)
             .map_err(|err| format!("Could not write Caddyfile: {err}"))?;
@@ -301,7 +306,12 @@ impl AppState {
     }
 }
 
-pub fn build_caddyfile(settings: &Settings, sites: &[SiteConfig], storage: &Path) -> String {
+pub fn build_caddyfile(
+    settings: &Settings,
+    sites: &[SiteConfig],
+    storage: &Path,
+    lan_ip: Option<&str>,
+) -> String {
     let storage = storage
         .display()
         .to_string()
@@ -345,11 +355,11 @@ pub fn build_caddyfile(settings: &Settings, sites: &[SiteConfig], storage: &Path
         ));
     }
 
-    // LAN sharing for phone testing: plain HTTP on the expose port, no
-    // loopback guard. Only one site can be exposed at a time.
-    if let Some(site) = sites.iter().find(|site| site.exposed) {
+    // LAN sharing for phone testing: HTTPS with Caddy's internal CA so the
+    // page is a secure context, and no loopback guard. Only one site at a time.
+    if let (Some(site), Some(ip)) = (sites.iter().find(|site| site.exposed), lan_ip) {
         out.push_str(&format!(
-            "\n:{} {{\n\treverse_proxy 127.0.0.1:{}\n}}\n",
+            "\nhttps://{ip}:{} {{\n\ttls internal\n\treverse_proxy 127.0.0.1:{}\n}}\n",
             settings.expose_port, site.port
         ));
     }
@@ -988,7 +998,12 @@ mod tests {
             exposed: false,
             created_at: 1,
         };
-        let file = build_caddyfile(&settings, &[site], Path::new("/tmp/caddy storage"));
+        let file = build_caddyfile(
+            &settings,
+            &[site],
+            Path::new("/tmp/caddy storage"),
+            Some("192.168.1.42"),
+        );
         assert!(file.contains("https://api.test"));
         assert!(file.contains("reverse_proxy 127.0.0.1:4101"));
         assert!(file.contains("https://api.test:8443{uri}"));
@@ -1014,8 +1029,17 @@ mod tests {
             exposed: true,
             created_at: 1,
         };
-        let file = build_caddyfile(&settings, &[site], Path::new("/tmp/caddy"));
-        let block = file.split("\n:8090 {").nth(1).expect("expose listener");
+        let file = build_caddyfile(
+            &settings,
+            &[site],
+            Path::new("/tmp/caddy"),
+            Some("192.168.1.42"),
+        );
+        let block = file
+            .split("\nhttps://192.168.1.42:8090 {")
+            .nth(1)
+            .expect("expose listener");
+        assert!(block.contains("tls internal"));
         assert!(block.contains("reverse_proxy 127.0.0.1:4101"));
         assert!(!block.contains("@not_local"));
     }
@@ -1035,9 +1059,33 @@ mod tests {
             exposed: false,
             created_at: 1,
         };
-        let file = build_caddyfile(&settings, &[site], Path::new("/tmp/caddy"));
+        let file = build_caddyfile(
+            &settings,
+            &[site],
+            Path::new("/tmp/caddy"),
+            Some("192.168.1.42"),
+        );
         assert!(!file.contains(":8090 {"));
         assert!(!file.contains("reverse_proxy 127.0.0.1:4101\n}\n"));
+    }
+
+    #[test]
+    fn caddyfile_needs_a_lan_address_to_expose() {
+        let settings = Settings::default();
+        let site = SiteConfig {
+            id: "1".into(),
+            name: "api".into(),
+            domain: "api.test".into(),
+            path: "/tmp/api".into(),
+            start_command: "npm run dev".into(),
+            port: 4101,
+            framework: "Vite".into(),
+            node_version: None,
+            exposed: true,
+            created_at: 1,
+        };
+        let file = build_caddyfile(&settings, &[site], Path::new("/tmp/caddy"), None);
+        assert!(!file.contains(":8090 {"));
     }
 
     #[test]
@@ -1059,13 +1107,14 @@ mod tests {
             &settings,
             &[site("1", "a.test", 4101), site("2", "b.test", 4102)],
             Path::new("/tmp/caddy"),
+            Some("192.168.1.42"),
         );
-        assert_eq!(file.matches("\n:8090 {").count(), 1);
+        assert_eq!(file.matches("\nhttps://192.168.1.42:8090 {").count(), 1);
     }
 
     #[test]
     fn caddyfile_without_sites_is_valid_globals_only() {
-        let file = build_caddyfile(&Settings::default(), &[], Path::new("/tmp/caddy"));
+        let file = build_caddyfile(&Settings::default(), &[], Path::new("/tmp/caddy"), None);
         assert!(file.starts_with("{\n"));
         assert!(file.contains("admin 127.0.0.1:2019"));
         assert!(!file.contains("reverse_proxy"));

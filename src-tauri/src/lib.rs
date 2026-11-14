@@ -104,6 +104,7 @@ pub fn run() {
             commands::install_dns_resolver,
             commands::remove_dns_resolver,
             commands::trust_ca,
+            commands::export_ca,
             commands::restart_dns,
             commands::set_suppress_hide,
         ])

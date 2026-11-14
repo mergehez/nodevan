@@ -150,21 +150,23 @@ DBngin first or change Nodevan's MySQL port.
 ### Testing on your phone (LAN)
 
 Open a running site's “…” menu and choose **Expose to devices in LAN**. Caddy
-adds a plain HTTP listener on the expose port (**Settings → Ports → Expose**,
-default 8090) that serves the site to any device on the same Wi-Fi, without the
-loopback-only guard used by `.test` domains. A dialog shows the URL and a QR code
-so you can scan it from a phone; **Copy LAN URL** in the menu puts it on the
-clipboard.
+adds an HTTPS listener on the expose port (**Settings → Ports → Expose**, default
+8090) at `https://<lan-ip>:8090`, signed by Nodevan's internal CA, with the
+loopback-only guard removed. A dialog shows the URL and a QR code so you can scan
+it from a phone; **Copy LAN URL** in the menu puts it on the clipboard.
 
 Only one site is exposed at a time; exposing another site moves it. The public
 `.test` routes keep rejecting non-loopback clients, and exposure survives
 restarts until you turn it off.
 
-LAN sharing is **plain HTTP**, so the browser treats it as an insecure origin.
-Apps that call secure-context APIs (`crypto.randomUUID`, service workers,
-clipboard, some auth libraries) will fail with a blank page there — use the
-public HTTPS tunnel for those, or serve the LAN listener over TLS with a CA the
-phone trusts.
+Because the listener is HTTPS, the page is a **secure context**, so
+`crypto.randomUUID`, service workers and similar APIs work. The certificate is
+signed by Nodevan's local CA, so the phone shows a warning until you install it:
+use **Save CA for phone** in the share dialog, transfer `nodevan-ca.crt` to the
+device, then install it under *Settings → Security → Encryption & credentials →
+Install a certificate → CA certificate* (iOS: install the profile, then enable it
+under *General → About → Certificate Trust Settings*). Without the CA, choose
+**Advanced → Proceed** to continue with a warning.
 
 ### Public tunnels (cloudflared)
 

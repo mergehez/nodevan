@@ -54,9 +54,10 @@ npm run tauri build -- --debug --bundles app   # packaging check
   process spawn so Vite accepts `.test` hosts.
 - The Caddyfile is generated from running sites and reloaded through
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
-- One site at a time may set `exposed`; the Caddyfile then adds a plain-HTTP
-  listener on `settings.exposePort` without the loopback guard. Keep that guard
-  on the `.test` virtual hosts.
+- One site at a time may set `exposed`; the Caddyfile then adds an HTTPS listener
+  on `settings.exposePort` (site address = LAN IP, `tls internal`) without the
+  loopback guard. Keep that guard on the `.test` virtual hosts. Exposing requires
+  a LAN IP and a free port; `export_ca` copies the CA for phone installation.
 - Public tunnels live in `tunnel.rs`: one at a time, `cloudflared` downloaded to
   `data_dir/bin` on first use, URL parsed from stderr, stopped with the site,
   the app, or a new tunnel. Keep `--http-host-header <domain>` so Vite accepts it.

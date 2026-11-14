@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Check, Cloud, Copy, Loader2, Smartphone, Wifi, WifiOff } from "lucide-react";
+import { save } from "@tauri-apps/plugin-dialog";
+import { Check, Cloud, Copy, Loader2, ShieldCheck, Smartphone, Wifi, WifiOff } from "lucide-react";
 import type { Site, TunnelState } from "../types";
+import { api } from "../lib/api";
 import { Button, Modal } from "./primitives";
 
 function QrBlock({ url, label }: { url: string; label: string }) {
@@ -63,10 +65,28 @@ export function ExposeModal({
   onStopTunnel: () => void;
 }) {
   const [copied, setCopied] = useState<string | null>(null);
+  const [caStatus, setCaStatus] = useState<string | null>(null);
   const lanUrl = site.exposeUrl;
   const tunnelUrl = tunnel?.status === "running" ? tunnel.url : null;
   const tunnelStarting = tunnel?.status === "starting";
   const tunnelError = tunnel?.status === "error" ? tunnel.error : null;
+
+  const saveCa = async () => {
+    try {
+      await api.setSuppressHide(true);
+      const path = await save({
+        defaultPath: "nodevan-ca.crt",
+        filters: [{ name: "Certificate", extensions: ["crt", "pem"] }],
+      });
+      if (!path) return;
+      await api.exportCa(path);
+      setCaStatus("Certificate saved. Transfer it to your phone and install it.");
+    } catch (error) {
+      setCaStatus(typeof error === "string" ? error : "Could not save the certificate.");
+    } finally {
+      await api.setSuppressHide(false);
+    }
+  };
 
   const copy = async (key: string, url: string) => {
     try {
@@ -110,6 +130,14 @@ export function ExposeModal({
                   onCopy={() => void copy("lan", lanUrl)}
                 />
                 <Button
+                  onClick={() => void saveCa()}
+                  variant="secondary"
+                  className="h-6 w-full text-[9.5px]"
+                >
+                  <ShieldCheck className="size-2.5" />
+                  Save CA for phone
+                </Button>
+                <Button
                   onClick={() => onToggleLan(false)}
                   variant="ghost"
                   className="h-6 w-full text-[9.5px]"
@@ -117,6 +145,14 @@ export function ExposeModal({
                   <WifiOff className="size-2.5" />
                   Stop sharing on LAN
                 </Button>
+                {caStatus ? (
+                  <p className="rounded-lg border border-white/[0.07] bg-black/25 px-2 py-1.5 text-[9px] leading-relaxed text-zinc-400">
+                    {caStatus}
+                  </p>
+                ) : null}
+                <p className="text-[9px] leading-relaxed text-zinc-500">
+                  HTTPS uses the Nodevan CA. Install it on your phone to remove the warning.
+                </p>
               </>
             ) : site.exposed ? (
               <p className="rounded-lg border border-amber-300/20 bg-amber-400/[0.07] px-2 py-1.5 text-[9.5px] leading-relaxed text-amber-100/90">
