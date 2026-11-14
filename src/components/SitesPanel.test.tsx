@@ -55,7 +55,10 @@ describe("SitesPanel start button", () => {
     renderPanel(site({ status: "starting" }), { onStop });
 
     const cancel = screen.getByRole("button", { name: "Cancel" });
-    expect(cancel.getAttribute("title")).toBe("Cancel");
+    expect(cancel.getAttribute("title")).toBeNull();
+
+    fireEvent.pointerOver(cancel);
+    expect(screen.getByRole("tooltip").textContent).toBe("Cancel");
 
     fireEvent.click(cancel);
     expect(onStop).toHaveBeenCalledTimes(1);

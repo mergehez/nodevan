@@ -1,7 +1,55 @@
+import { useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 import { cn, statusColor } from "../lib/format";
 import type { ServiceStatus, SiteStatus } from "../types";
+
+/// Styled tooltip rendered in a portal so it is never clipped by the panel or
+/// a card's rounded overflow.
+export function Tooltip({ label, children }: { label: string; children: ReactNode }) {
+  const [position, setPosition] = useState<{
+    x: number;
+    y: number;
+    below: boolean;
+  } | null>(null);
+
+  const show = (element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const x = Math.min(Math.max(rect.left + rect.width / 2, 48), window.innerWidth - 48);
+    const below = rect.top < 48;
+    setPosition({ x, y: below ? rect.bottom + 8 : rect.top - 8, below });
+  };
+
+  return (
+    <span
+      className="inline-flex shrink-0"
+      onPointerOver={(event) => show(event.currentTarget)}
+      onPointerLeave={() => setPosition(null)}
+      onPointerDown={() => setPosition(null)}
+      onFocusCapture={(event) => show(event.currentTarget)}
+      onBlurCapture={() => setPosition(null)}
+    >
+      {children}
+      {position
+        ? createPortal(
+            <span
+              role="tooltip"
+              style={{ left: position.x, top: position.y }}
+              className={cn(
+                "pointer-events-none fixed z-[70] whitespace-nowrap rounded-md border border-white/10 bg-[#0b1220]/95 px-1.5 py-1 text-[9.5px] font-medium leading-none text-zinc-200 shadow-[0_8px_20px_rgba(0,0,0,0.5)]",
+                "animate-fade-in -translate-x-1/2",
+                position.below ? "translate-y-0" : "-translate-y-full",
+              )}
+            >
+              {label}
+            </span>,
+            document.body,
+          )
+        : null}
+    </span>
+  );
+}
 
 export function IconButton({
   label,
@@ -16,11 +64,11 @@ export function IconButton({
   danger?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className={cn(
+    <Tooltip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        className={cn(
         "inline-grid size-7 shrink-0 place-items-center rounded-lg text-zinc-400 transition-colors",
         "hover:bg-white/[0.07] hover:text-zinc-100",
         "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/60",
@@ -29,10 +77,11 @@ export function IconButton({
         danger && "hover:bg-rose-500/10 hover:text-rose-300",
         className,
       )}
-      {...props}
-    >
-      {children}
-    </button>
+        {...props}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
