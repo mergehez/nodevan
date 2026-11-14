@@ -31,6 +31,8 @@ export const api = {
     invoke<ProjectInfo>("inspect_project", { path }),
 
   openSite: (id: string) => invoke<void>("open_site", { id }),
+  setSiteExposed: (siteId: string, exposed: boolean) =>
+    invoke<AppState>("set_site_exposed", { siteId, exposed }),
   openInEditor: (siteId: string) =>
     invoke<void>("open_site_in_editor", { siteId }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),

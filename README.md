@@ -147,6 +147,19 @@ development account: **user `root`, empty password**. If DBngin's MySQL is
 already running on 3306, Nodevan shows that in the service row; stop it in
 DBngin first or change Nodevan's MySQL port.
 
+### Testing on your phone (LAN)
+
+Open a running site's “…” menu and choose **Expose to devices in LAN**. Caddy
+adds a plain HTTP listener on the expose port (**Settings → Ports → Expose**,
+default 8090) that serves the site to any device on the same Wi-Fi, without the
+loopback-only guard used by `.test` domains. A dialog shows the URL and a QR code
+so you can scan it from a phone; **Copy LAN URL** in the menu puts it on the
+clipboard.
+
+Only one site is exposed at a time; exposing another site moves it. The public
+`.test` routes keep rejecting non-loopback clients, and exposure survives
+restarts until you turn it off.
+
 ### Editor integration
 
 Each site's “…” menu can open the project folder in an editor. Nodevan

@@ -344,6 +344,15 @@ pub fn build_caddyfile(settings: &Settings, sites: &[SiteConfig], storage: &Path
             site.domain, LOCAL_GUARD, redirect
         ));
     }
+
+    // LAN sharing for phone testing: plain HTTP on the expose port, no
+    // loopback guard. Only one site can be exposed at a time.
+    if let Some(site) = sites.iter().find(|site| site.exposed) {
+        out.push_str(&format!(
+            "\n:{} {{\n\treverse_proxy 127.0.0.1:{}\n}}\n",
+            settings.expose_port, site.port
+        ));
+    }
     out
 }
 
@@ -976,6 +985,7 @@ mod tests {
             port: 4101,
             framework: "Vite".into(),
             node_version: Some("20".into()),
+            exposed: false,
             created_at: 1,
         };
         let file = build_caddyfile(&settings, &[site], Path::new("/tmp/caddy storage"));
@@ -987,6 +997,70 @@ mod tests {
         assert!(file.contains("@not_local not remote_ip 127.0.0.1/32 ::1/128"));
         assert!(file.contains("route {"));
         assert!(file.contains("tls internal"));
+    }
+
+    #[test]
+    fn caddyfile_exposes_a_site_without_the_loopback_guard() {
+        let settings = Settings::default();
+        let site = SiteConfig {
+            id: "1".into(),
+            name: "api".into(),
+            domain: "api.test".into(),
+            path: "/tmp/api".into(),
+            start_command: "npm run dev".into(),
+            port: 4101,
+            framework: "Vite".into(),
+            node_version: None,
+            exposed: true,
+            created_at: 1,
+        };
+        let file = build_caddyfile(&settings, &[site], Path::new("/tmp/caddy"));
+        let block = file.split("\n:8090 {").nth(1).expect("expose listener");
+        assert!(block.contains("reverse_proxy 127.0.0.1:4101"));
+        assert!(!block.contains("@not_local"));
+    }
+
+    #[test]
+    fn caddyfile_skips_the_expose_listener_when_nothing_is_exposed() {
+        let settings = Settings::default();
+        let site = SiteConfig {
+            id: "1".into(),
+            name: "api".into(),
+            domain: "api.test".into(),
+            path: "/tmp/api".into(),
+            start_command: "npm run dev".into(),
+            port: 4101,
+            framework: "Vite".into(),
+            node_version: None,
+            exposed: false,
+            created_at: 1,
+        };
+        let file = build_caddyfile(&settings, &[site], Path::new("/tmp/caddy"));
+        assert!(!file.contains(":8090 {"));
+        assert!(!file.contains("reverse_proxy 127.0.0.1:4101\n}\n"));
+    }
+
+    #[test]
+    fn caddyfile_emits_only_one_expose_listener() {
+        let settings = Settings::default();
+        let site = |id: &str, domain: &str, port: u16| SiteConfig {
+            id: id.into(),
+            name: id.into(),
+            domain: domain.into(),
+            path: format!("/tmp/{id}"),
+            start_command: "npm run dev".into(),
+            port,
+            framework: "Vite".into(),
+            node_version: None,
+            exposed: true,
+            created_at: 1,
+        };
+        let file = build_caddyfile(
+            &settings,
+            &[site("1", "a.test", 4101), site("2", "b.test", 4102)],
+            Path::new("/tmp/caddy"),
+        );
+        assert_eq!(file.matches("\n:8090 {").count(), 1);
     }
 
     #[test]

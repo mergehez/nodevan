@@ -116,6 +116,7 @@ function help() {
   console.log("  start|stop|restart <name>    Control a dev server");
   console.log("  edit <name>                  Change domain, port, name or command");
   console.log("  editor <name>                Open a site folder in your editor");
+  console.log("  expose|unexpose <name>       Share a site on your LAN (phone testing)");
   console.log("  logs <name> [--follow]       Stream or read site logs");
   console.log("  open [name]                  Show the app or open a site (alias: o)");
   console.log("");
@@ -564,6 +565,12 @@ async function main() {
     case "editor":
       await openEditor(rest[0]);
       return;
+    case "expose":
+      await exposeSite(rest[0], true);
+      return;
+    case "unexpose":
+      await exposeSite(rest[0], false);
+      return;
     case "start":
     case "stop":
     case "restart": {
@@ -715,6 +722,15 @@ async function park(explicitPath, domain, forcedName) {
   else {
     console.log(`${c.green("parked")} ${result.site.domain}  ${c.dim(`:${result.site.port}`)}  ${c.dim(result.site.path)}`);
   }
+}
+
+async function exposeSite(key, enabled) {
+  const target = check(key, `${enabled ? "expose" : "unexpose"} requires a site name.`);
+  const result = await request("sites.expose", { id: target, enabled });
+  if (flags.json) printJson(result);
+  else if (!enabled) console.log(`${c.green("hidden")} ${result.site.domain}`);
+  else if (result.url) console.log(`${c.green("exposed")} ${result.url}  ${c.dim("on your network")}`);
+  else console.log(`${c.green("exposed")} ${result.site.domain}  ${c.dim("no LAN address found")}`);
 }
 
 async function openEditor(key) {

@@ -201,6 +201,18 @@ async fn dispatch(
                 .map_err(|err| ControlError::failed(err.to_string()))?;
             Ok(json!({ "removed": site.config.id, "domain": site.config.domain }))
         }
+        "sites.expose" => {
+            let site = resolve_site(state, &site_key(&request.params)?)?;
+            let enabled = param_bool(&request.params, "enabled").unwrap_or(true);
+            sites::set_exposed(state, &site.config.id, enabled)
+                .map_err(|err| ControlError::failed(err.to_string()))?;
+            let view = site_by_id(state, &site.config.id)?;
+            Ok(json!({
+                "site": view,
+                "exposed": enabled,
+                "url": view.expose_url,
+            }))
+        }
         "sites.start" => {
             let site = resolve_site(state, &site_key(&request.params)?)?;
             sites::start(state, &site.config.id)

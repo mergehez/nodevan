@@ -23,7 +23,7 @@ import {
   inputClass,
 } from "./primitives";
 
-type PortKey = "http" | "https" | "dns" | "smtp" | "ui" | "mysql";
+type PortKey = "http" | "https" | "dns" | "smtp" | "ui" | "mysql" | "expose";
 type BinKey = "caddy" | "mailpit" | "mysql";
 
 function parsePort(value: string, label: string) {
@@ -87,6 +87,7 @@ export function SettingsModal({
     smtp: String(settings.mailpitSmtpPort),
     ui: String(settings.mailpitUiPort),
     mysql: String(settings.mysqlPort),
+    expose: String(settings.exposePort),
   });
   const [bins, setBins] = useState<Record<BinKey, string>>({
     caddy: settings.caddyBin ?? "",
@@ -142,6 +143,7 @@ export function SettingsModal({
         mailpitSmtpPort: parsePort(ports.smtp, "Mailpit SMTP port"),
         mailpitUiPort: parsePort(ports.ui, "Mailpit UI port"),
         mysqlPort: parsePort(ports.mysql, "MySQL port"),
+        exposePort: parsePort(ports.expose, "Expose port"),
         caddyBin: bins.caddy.trim() || null,
         mailpitBin: bins.mailpit.trim() || null,
         mysqlBin: bins.mysql.trim() || null,
@@ -209,6 +211,7 @@ export function SettingsModal({
                 ["https", "HTTPS"],
                 ["dns", "Local DNS"],
                 ["mysql", "MySQL"],
+                ["expose", "Expose (LAN)"],
                 ["smtp", "Mailpit SMTP"],
                 ["ui", "Mailpit UI"],
               ] as Array<[PortKey, string]>

@@ -54,6 +54,9 @@ npm run tauri build -- --debug --bundles app   # packaging check
   process spawn so Vite accepts `.test` hosts.
 - The Caddyfile is generated from running sites and reloaded through
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
+- One site at a time may set `exposed`; the Caddyfile then adds a plain-HTTP
+  listener on `settings.exposePort` without the loopback guard. Keep that guard
+  on the `.test` virtual hosts.
 - `settings.editor` holds a command, absolute path or `.app` bundle; when empty,
   `support::resolve_editor` picks VS Code and then VS Code Insiders. The resolved
   label travels as `AppState.editorLabel` and drives the site “…” menu.

@@ -187,6 +187,16 @@ pub async fn inspect_project(path: String) -> Result<ProjectInfo, String> {
 }
 
 #[tauri::command]
+pub async fn set_site_exposed(
+    state: State<'_, AppState>,
+    site_id: String,
+    exposed: bool,
+) -> Result<AppView, String> {
+    sites::set_exposed(&state, &site_id, exposed)?;
+    Ok(state.view())
+}
+
+#[tauri::command]
 pub fn open_site_in_editor(state: State<'_, AppState>, site_id: String) -> Result<(), String> {
     let (path, editor) = {
         let inner = state.inner.lock();

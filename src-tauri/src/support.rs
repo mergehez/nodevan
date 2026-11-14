@@ -282,6 +282,35 @@ fn find_dbngin_mysql_in(root: &Path, names: &[&str]) -> Option<PathBuf> {
     None
 }
 
+/// Best-effort LAN IPv4 for phone testing. Prefers Wi-Fi (`en0`).
+pub fn lan_ip() -> Option<String> {
+    let output = Command::new("/sbin/ifconfig").output().ok()?;
+    parse_lan_ip(&String::from_utf8_lossy(&output.stdout))
+}
+
+pub fn parse_lan_ip(text: &str) -> Option<String> {
+    let mut interface = String::new();
+    let mut fallback = None;
+    for line in text.lines() {
+        if !line.starts_with(char::is_whitespace) {
+            interface = line.split(':').next().unwrap_or_default().to_string();
+            continue;
+        }
+        let Some(rest) = line.trim().strip_prefix("inet ") else {
+            continue;
+        };
+        let ip = rest.split_whitespace().next().unwrap_or_default();
+        if ip.is_empty() || ip.starts_with("127.") {
+            continue;
+        }
+        if interface == "en0" {
+            return Some(ip.to_string());
+        }
+        fallback.get_or_insert_with(|| ip.to_string());
+    }
+    fallback
+}
+
 pub fn dbngin_mysql_running() -> bool {
     // Nodevan runs DBngin's `mysqld` binary with its own data folder, so skip
     // the processes whose data dir lives under Nodevan.
@@ -671,6 +700,28 @@ mod tests {
         let listener = TcpListener::bind(("0.0.0.0", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         assert!(!is_port_free(port));
+    }
+
+    #[test]
+    fn picks_the_wifi_address_for_lan_sharing() {
+        let output = "lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384\n\
+\tinet 127.0.0.1 netmask 0xff000000\n\
+\tinet6 ::1 prefixlen 128\n\
+en5: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n\
+\tinet 10.0.0.9 netmask 0xffffff00 broadcast 10.0.0.255\n\
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n\
+\tinet 192.168.1.229 netmask 0xffffff00 broadcast 192.168.1.255\n";
+        assert_eq!(parse_lan_ip(output), Some("192.168.1.229".to_string()));
+    }
+
+    #[test]
+    fn falls_back_to_the_first_non_loopback_address() {
+        let output = "lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384\n\
+\tinet 127.0.0.1 netmask 0xff000000\n\
+en7: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n\
+\tinet 192.168.50.4 netmask 0xffffff00 broadcast 192.168.50.255\n";
+        assert_eq!(parse_lan_ip(output), Some("192.168.50.4".to_string()));
+        assert_eq!(parse_lan_ip(""), None);
     }
 
     #[test]

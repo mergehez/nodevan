@@ -9,6 +9,7 @@ export interface Settings {
   mailpitSmtpPort: number;
   mailpitUiPort: number;
   mysqlPort: number;
+  exposePort: number;
   caddyBin: string | null;
   mailpitBin: string | null;
   mysqlBin: string | null;
@@ -42,6 +43,8 @@ export interface Site {
   startedAt: number | null;
   error: string | null;
   url: string;
+  exposed: boolean;
+  exposeUrl: string | null;
 }
 
 export interface Service {

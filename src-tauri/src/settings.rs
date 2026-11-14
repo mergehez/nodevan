@@ -12,6 +12,8 @@ pub struct Settings {
     pub mailpit_smtp_port: u16,
     pub mailpit_ui_port: u16,
     pub mysql_port: u16,
+    /// Port used by the LAN "expose" listener (one exposed site at a time).
+    pub expose_port: u16,
     pub caddy_bin: Option<String>,
     pub mailpit_bin: Option<String>,
     pub mysql_bin: Option<String>,
@@ -32,6 +34,7 @@ impl Default for Settings {
             mailpit_smtp_port: 1025,
             mailpit_ui_port: 8025,
             mysql_port: 3306,
+            expose_port: 8090,
             caddy_bin: None,
             mailpit_bin: None,
             mysql_bin: None,
@@ -52,6 +55,7 @@ impl Settings {
             ("Mailpit SMTP port", self.mailpit_smtp_port),
             ("Mailpit UI port", self.mailpit_ui_port),
             ("MySQL port", self.mysql_port),
+            ("Expose port", self.expose_port),
         ];
         for (label, port) in ports {
             if port == 0 {
@@ -63,6 +67,20 @@ impl Settings {
         }
         if self.mailpit_smtp_port == self.mailpit_ui_port {
             return Err("Mailpit SMTP and UI ports must be different.".into());
+        }
+        let unique = [
+            ("HTTP", self.http_port),
+            ("HTTPS", self.https_port),
+            ("DNS", self.dns_port),
+            ("Mailpit SMTP", self.mailpit_smtp_port),
+            ("Mailpit UI", self.mailpit_ui_port),
+            ("MySQL", self.mysql_port),
+            ("Expose", self.expose_port),
+        ];
+        for (index, (label, port)) in unique.iter().enumerate() {
+            if unique[index + 1..].iter().any(|(_, other)| other == port) {
+                return Err(format!("{label} port {port} is used twice."));
+            }
         }
         Ok(())
     }

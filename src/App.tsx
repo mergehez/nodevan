@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AddSiteModal } from "./components/AddSiteModal";
 import { EditSiteModal } from "./components/EditSiteModal";
+import { ExposeModal } from "./components/ExposeModal";
 import { Header } from "./components/Header";
 import { LogDrawer } from "./components/LogDrawer";
 import { OnboardingBanner } from "./components/OnboardingBanner";
@@ -59,6 +60,7 @@ export default function App() {
   const [busySite, setBusySite] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Site | null>(null);
   const [editTarget, setEditTarget] = useState<Site | null>(null);
+  const [exposeTarget, setExposeTarget] = useState<Site | null>(null);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
@@ -195,6 +197,32 @@ export default function App() {
     void api.openSite(site.id).catch((error) => notify("error", errorText(error)));
   };
 
+  const exposeToLan = async (site: Site) => {
+    try {
+      const next = await api.setSiteExposed(site.id, true);
+      applyState(next);
+      const updated = next.sites.find((item) => item.id === site.id);
+      if (updated) setExposeTarget(updated);
+    } catch (error) {
+      notify("error", errorText(error));
+    }
+  };
+
+  const toggleExpose = async (site: Site, exposed: boolean) => {
+    try {
+      const next = await api.setSiteExposed(site.id, exposed);
+      applyState(next);
+      if (exposed) {
+        const updated = next.sites.find((item) => item.id === site.id);
+        if (updated) setExposeTarget(updated);
+      } else {
+        notify("info", `${site.domain} is no longer exposed.`);
+      }
+    } catch (error) {
+      notify("error", errorText(error));
+    }
+  };
+
   const openInEditor = (site: Site) => {
     void api
       .openInEditor(site.id)
@@ -268,6 +296,9 @@ export default function App() {
               onLogs={(site) => openLogs({ type: "site", id: site.id })}
               onEdit={setEditTarget}
               onOpenEditor={openInEditor}
+              onExpose={(site) => void exposeToLan(site)}
+              onToggleExpose={(site, exposed) => void toggleExpose(site, exposed)}
+              onNotice={(message) => notify("info", message)}
               onStart={(site) => void startSite(site)}
               onStop={stopSite}
               onRemove={setRemoveTarget}
@@ -336,6 +367,17 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           onApply={applyState}
           onNotice={notify}
+        />
+      ) : null}
+
+      {exposeTarget ? (
+        <ExposeModal
+          site={exposeTarget}
+          onClose={() => setExposeTarget(null)}
+          onStop={() => {
+            void toggleExpose(exposeTarget, false);
+            setExposeTarget(null);
+          }}
         />
       ) : null}
 

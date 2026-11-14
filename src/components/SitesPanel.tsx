@@ -1,15 +1,18 @@
 import { useState } from "react";
 import {
   Code2,
+  Copy,
   ExternalLink,
   FolderPlus,
   MoreHorizontal,
   Pencil,
   Play,
   Plus,
+  Smartphone,
   Square,
   Terminal,
   Trash2,
+  WifiOff,
 } from "lucide-react";
 import type { Site } from "../types";
 import { cn, formatUptime } from "../lib/format";
@@ -104,6 +107,12 @@ function SiteCard({
               :{site.port}
             </span>
           </div>
+          {site.exposeUrl ? (
+            <div className="mt-0.5 flex items-center gap-1 text-[9.5px] text-cyan-300/80">
+              <Smartphone className="size-2.5 shrink-0" />
+              <span className="truncate font-mono">{site.exposeUrl}</span>
+            </div>
+          ) : null}
           <div className="mt-0.5 flex items-center gap-1 truncate text-[9.5px] text-zinc-400">
             <span className="truncate">{site.framework}</span>
             <span className="text-zinc-600">·</span>
@@ -197,6 +206,9 @@ export function SitesPanel({
   onLogs,
   onEdit,
   onOpenEditor,
+  onExpose,
+  onToggleExpose,
+  onNotice,
   onStart,
   onStop,
   onRemove,
@@ -210,6 +222,9 @@ export function SitesPanel({
   onLogs: (site: Site) => void;
   onEdit: (site: Site) => void;
   onOpenEditor: (site: Site) => void;
+  onExpose: (site: Site) => void;
+  onToggleExpose: (site: Site, exposed: boolean) => void;
+  onNotice: (message: string) => void;
   onStart: (site: Site) => void;
   onStop: (site: Site) => void;
   onRemove: (site: Site) => void;
@@ -331,6 +346,42 @@ export function SitesPanel({
                 }}
               />
             ) : null}
+            <div className="my-1 h-px bg-white/[0.06]" />
+            {menu.site.exposed ? (
+              <>
+                {menu.site.exposeUrl ? (
+                  <MenuItem
+                    icon={<Copy className="size-3 text-cyan-300/80" />}
+                    label="Copy LAN URL"
+                    onClick={() => {
+                      const url = menu.site.exposeUrl ?? "";
+                      closeMenu();
+                      void navigator.clipboard.writeText(url);
+                      onNotice("Phone URL copied.");
+                    }}
+                  />
+                ) : null}
+                <MenuItem
+                  icon={<WifiOff className="size-3 text-zinc-500" />}
+                  label="Stop exposing"
+                  onClick={() => {
+                    closeMenu();
+                    onToggleExpose(menu.site, false);
+                  }}
+                />
+              </>
+            ) : (
+              menu.site.status === "running" ? (
+                <MenuItem
+                  icon={<Smartphone className="size-3 text-cyan-300/80" />}
+                  label="Expose to devices in LAN"
+                  onClick={() => {
+                    closeMenu();
+                    onExpose(menu.site);
+                  }}
+                />
+              ) : null
+            )}
           </div>
         </>
       ) : null}

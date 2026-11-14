@@ -64,6 +64,7 @@ pub struct SiteView {
     pub started_at: Option<i64>,
     pub error: Option<String>,
     pub url: String,
+    pub expose_url: Option<String>,
 }
 
 impl SiteRuntime {
@@ -87,6 +88,15 @@ impl SiteRuntime {
             started_at: self.started_at,
             error: self.error.clone(),
             url: settings.site_url(&self.config.domain),
+            expose_url: self
+                .config
+                .exposed
+                .then(|| {
+                    support::lan_ip()
+                        .map(|ip| format!("http://{ip}:{}", settings.expose_port))
+                        .unwrap_or_default()
+                })
+                .filter(|url| !url.is_empty()),
         }
     }
 }
