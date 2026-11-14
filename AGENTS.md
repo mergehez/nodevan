@@ -24,11 +24,23 @@ cargo fmt                    # in src-tauri
 npm run tauri build -- --debug --bundles app   # packaging check
 ```
 
+## Rules
+- create tests for every new feature or bug
+- commit with a clear and short message, no description unless necessary. do not batch multiple unrelated changes in one commit
+- always review and test your code before pushing to the main branch
+- if something is unclear, ask for clarification before proceeding
+- if something seems wrong or unexpected, report it immediately
+
+
 ## Invariants
 
-- The popover is 420×580, frameless, transparent, always-on-top and hidden on
-  focus loss. If you add a native picker, wrap it with
-  `api.setSuppressHide(true/false)` so the window does not disappear.
+- Two windows share the same React UI: `main` is the 550×800 frameless,
+  transparent, always-on-top popover that hides on focus loss; `app` is the
+  regular 550×800 resizable window opened from Finder/Dock.
+- If you add a native picker, wrap it with `api.setSuppressHide(true/false)` so
+  the popover does not disappear.
+- `RunEvent::Ready`/`RunEvent::Reopen` open the `app` window, so launching or
+  re-activating Nodevan from Finder/Dock does something visible.
 - `LSUIElement` lives in `src-tauri/Info.plist`; do not add a Dock icon.
 - Rust command arguments are camelCase on the JS side (`invoke(cmd, { siteId })`).
 - Cross-boundary shapes are serialized camelCase. Keep `src/types.ts` and the
