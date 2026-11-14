@@ -62,6 +62,8 @@ pub struct AppView {
     pub dns: DnsView,
     pub data_dir: String,
     pub version: String,
+    /// Resolved editor name for "Open in …" actions.
+    pub editor_label: Option<String>,
 }
 
 impl AppState {
@@ -165,6 +167,11 @@ impl AppState {
             services,
             settings,
             onboarding: inner.onboarding.clone(),
+            editor_label: inner
+                .binaries
+                .editor
+                .as_ref()
+                .map(|editor| editor.label.clone()),
             dns: DnsView {
                 port: inner.dns.port,
                 running: inner.dns.running,

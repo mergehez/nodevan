@@ -1,6 +1,10 @@
+import { useState } from "react";
 import {
+  Code2,
   ExternalLink,
   FolderPlus,
+  MoreHorizontal,
+  Pencil,
   Play,
   Plus,
   Square,
@@ -11,24 +15,54 @@ import type { Site } from "../types";
 import { cn, formatUptime } from "../lib/format";
 import { IconButton, SectionLabel, Spinner, StatusDot } from "./primitives";
 
+function MenuItem({
+  icon,
+  label,
+  danger,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  danger?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[10px] transition-colors",
+        "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-emerald-400/40",
+        danger
+          ? "text-rose-200/90 hover:bg-rose-500/[0.12] hover:text-rose-100"
+          : "text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100",
+      )}
+    >
+      {icon}
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
 function SiteCard({
   site,
   now,
   busy,
   onOpen,
   onLogs,
+  onMenu,
   onStart,
   onStop,
-  onRemove,
 }: {
   site: Site;
   now: number;
   busy: boolean;
   onOpen: () => void;
   onLogs: () => void;
+  onMenu: (anchor: DOMRect) => void;
   onStart: () => void;
   onStop: () => void;
-  onRemove: () => void;
 }) {
   const running = site.status === "running";
   const starting = site.status === "starting";
@@ -131,12 +165,11 @@ function SiteCard({
             </IconButton>
           )}
           <IconButton
-            label={`Remove ${site.domain}`}
-            onClick={onRemove}
-            danger
-            className="size-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            label={`More actions for ${site.domain}`}
+            onClick={(event) => onMenu(event.currentTarget.getBoundingClientRect())}
+            className="size-6"
           >
-            <Trash2 className="size-3" />
+            <MoreHorizontal className="size-3" />
           </IconButton>
         </div>
       </div>
@@ -158,9 +191,12 @@ export function SitesPanel({
   sites,
   now,
   busyId,
+  editorLabel,
   onAdd,
   onOpen,
   onLogs,
+  onEdit,
+  onOpenEditor,
   onStart,
   onStop,
   onRemove,
@@ -168,14 +204,32 @@ export function SitesPanel({
   sites: Site[];
   now: number;
   busyId: string | null;
+  editorLabel: string | null;
   onAdd: () => void;
   onOpen: (site: Site) => void;
   onLogs: (site: Site) => void;
+  onEdit: (site: Site) => void;
+  onOpenEditor: (site: Site) => void;
   onStart: (site: Site) => void;
   onStop: (site: Site) => void;
   onRemove: (site: Site) => void;
 }) {
+  const [menu, setMenu] = useState<{ site: Site; x: number; y: number } | null>(
+    null,
+  );
+
+  const closeMenu = () => setMenu(null);
+
+  const openMenu = (site: Site, anchor: DOMRect) => {
+    setMenu({
+      site,
+      x: Math.max(8, Math.min(anchor.right - 176, window.innerWidth - 184)),
+      y: Math.min(anchor.bottom + 4, window.innerHeight - 116),
+    });
+  };
+
   return (
+    <>
     <section className="px-3 pb-3 pt-3">
       <SectionLabel
         trailing={
@@ -226,13 +280,60 @@ export function SitesPanel({
               busy={busyId === site.id}
               onOpen={() => onOpen(site)}
               onLogs={() => onLogs(site)}
+              onMenu={(anchor) => openMenu(site, anchor)}
               onStart={() => onStart(site)}
               onStop={() => onStop(site)}
-              onRemove={() => onRemove(site)}
             />
           ))}
         </div>
       )}
     </section>
+
+      {menu ? (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onPointerDown={closeMenu}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              closeMenu();
+            }}
+          />
+          <div
+            role="menu"
+            style={{ top: menu.y, left: menu.x }}
+            className="fixed z-50 w-44 overflow-hidden rounded-xl border border-white/[0.09] bg-[#141c30] py-1 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.85)]"
+          >
+            <MenuItem
+              icon={<Pencil className="size-3 text-zinc-500" />}
+              label="Edit"
+              onClick={() => {
+                closeMenu();
+                onEdit(menu.site);
+              }}
+            />
+            <MenuItem
+              icon={<Trash2 className="size-3 text-rose-300/80" />}
+              label="Delete"
+              danger
+              onClick={() => {
+                closeMenu();
+                onRemove(menu.site);
+              }}
+            />
+            {editorLabel ? (
+              <MenuItem
+                icon={<Code2 className="size-3 text-cyan-300/80" />}
+                label={`Open in ${editorLabel}`}
+                onClick={() => {
+                  closeMenu();
+                  onOpenEditor(menu.site);
+                }}
+              />
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </>
   );
 }

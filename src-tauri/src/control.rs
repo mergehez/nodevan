@@ -296,6 +296,19 @@ async fn dispatch(
             Ok(serde_json::to_value(entries)
                 .map_err(|err| ControlError::failed(err.to_string()))?)
         }
+        "open.editor" => {
+            let site = resolve_site(state, &site_key(&request.params)?)?;
+            let editor = state.inner.lock().binaries.editor.clone();
+            let editor = editor.ok_or_else(|| {
+                ControlError::failed(
+                    "No editor configured. Pick one in Settings → Editor.".to_string(),
+                )
+            })?;
+            editor
+                .open(std::path::Path::new(&site.config.path))
+                .map_err(ControlError::failed)?;
+            Ok(json!({ "opened": site.config.path, "editor": editor.label }))
+        }
         "open.site" => {
             let site = resolve_site(state, &site_key(&request.params)?)?;
             support::open_external(&site.url)

@@ -146,6 +146,14 @@ development account: **user `root`, empty password**. If DBngin's MySQL is
 already running on 3306, Nodevan shows that in the service row; stop it in
 DBngin first or change Nodevan's MySQL port.
 
+### Editor integration
+
+Each site's “…” menu can open the project folder in an editor. Nodevan
+auto-detects VS Code, then VS Code Insiders (app bundle or CLI) and uses the
+first one found. Set **Settings → Editor** to any command on `PATH`, an absolute
+binary path, or an `.app` bundle. When no editor is configured the menu entry is
+hidden.
+
 ## Where things live
 
 ```
@@ -190,6 +198,7 @@ nodevan park ~/code/store-api --start
 nodevan list --json
 nodevan logs store-api.test --json --follow
 nodevan edit store-api.test --port 4200 --domain store-api.test
+nodevan editor store-api.test     # open the project folder in your editor
 nodevan sites stop store-api.test
 nodevan sites remove store-api.test
 

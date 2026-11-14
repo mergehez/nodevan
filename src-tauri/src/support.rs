@@ -1,7 +1,7 @@
 use std::fs;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
@@ -99,6 +99,129 @@ pub fn find_binary(
         }
     }
     None
+}
+
+#[derive(Clone, Debug)]
+pub enum EditorLaunch {
+    /// A CLI launcher such as `code` / `cursor`.
+    Command(PathBuf),
+    /// A macOS app bundle opened with `/usr/bin/open -a`.
+    App(PathBuf),
+}
+
+#[derive(Clone, Debug)]
+pub struct Editor {
+    pub launch: EditorLaunch,
+    pub label: String,
+}
+
+impl Editor {
+    pub fn open(&self, path: &Path) -> Result<(), String> {
+        let mut command = match &self.launch {
+            EditorLaunch::Command(binary) => {
+                let mut command = Command::new(binary);
+                command.arg(path);
+                command
+            }
+            EditorLaunch::App(app) => {
+                let mut command = Command::new("/usr/bin/open");
+                command.arg("-a").arg(app).arg(path);
+                command
+            }
+        };
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("Could not open {}: {err}", path.display()))
+    }
+}
+
+/// Resolves the configured editor, or auto-detects VS Code and then VS Code
+/// Insiders when nothing is configured.
+pub fn resolve_editor(setting: Option<&str>) -> Option<Editor> {
+    if let Some(raw) = setting.map(str::trim).filter(|value| !value.is_empty()) {
+        return Some(configured_editor(raw));
+    }
+    for (cli, app, label) in [
+        ("code", "/Applications/Visual Studio Code.app", "VS Code"),
+        (
+            "code-insiders",
+            "/Applications/Visual Studio Code - Insiders.app",
+            "VS Code Insiders",
+        ),
+    ] {
+        if let Some(app) = existing_app(app) {
+            return Some(Editor {
+                launch: EditorLaunch::App(app),
+                label: label.to_string(),
+            });
+        }
+        if let Some(binary) = which(cli) {
+            return Some(Editor {
+                launch: EditorLaunch::Command(binary),
+                label: label.to_string(),
+            });
+        }
+    }
+    None
+}
+
+fn configured_editor(raw: &str) -> Editor {
+    let value = shellexpand(raw);
+    let path = PathBuf::from(&value);
+    if let Some(app) = existing_app(&value) {
+        let label = app_label(&app);
+        return Editor {
+            launch: EditorLaunch::App(app),
+            label,
+        };
+    }
+    if value.contains('/') && is_executable(&path) {
+        return Editor {
+            label: app_label(&path),
+            launch: EditorLaunch::Command(path),
+        };
+    }
+    if let Some(binary) = which(&value) {
+        return Editor {
+            label: app_label(&binary),
+            launch: EditorLaunch::Command(binary),
+        };
+    }
+    Editor {
+        label: app_label(&path),
+        launch: EditorLaunch::Command(path),
+    }
+}
+
+fn existing_app(value: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(shellexpand(value));
+    if path.extension().is_some_and(|ext| ext == "app") && path.is_dir() {
+        return Some(path);
+    }
+    for dir in ["/Applications", "/System/Applications"] {
+        let candidate = Path::new(dir).join(format!("{value}.app"));
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn app_label(path: &Path) -> String {
+    let name = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string());
+    match name.as_str() {
+        "code" | "Visual Studio Code" => "VS Code".into(),
+        "code-insiders" | "Visual Studio Code - Insiders" => "VS Code Insiders".into(),
+        "code - oss" | "Code - OSS" => "VS Code".into(),
+        other => other.to_string(),
+    }
 }
 
 pub fn which(name: &str) -> Option<PathBuf> {

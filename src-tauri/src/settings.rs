@@ -15,6 +15,8 @@ pub struct Settings {
     pub caddy_bin: Option<String>,
     pub mailpit_bin: Option<String>,
     pub mysql_bin: Option<String>,
+    /// Editor command or app bundle. Empty auto-detects VS Code / Insiders.
+    pub editor: Option<String>,
     pub auto_start_services: bool,
     pub auto_start_sites: bool,
 }
@@ -31,6 +33,7 @@ impl Default for Settings {
             caddy_bin: None,
             mailpit_bin: None,
             mysql_bin: None,
+            editor: None,
             auto_start_services: true,
             auto_start_sites: false,
         }

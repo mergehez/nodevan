@@ -88,6 +88,7 @@ pub fn run() {
             commands::save_settings,
             commands::inspect_project,
             commands::open_site,
+            commands::open_site_in_editor,
             commands::open_url,
             commands::open_path,
             commands::open_data_dir,

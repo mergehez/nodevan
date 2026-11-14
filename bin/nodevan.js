@@ -115,6 +115,7 @@ function help() {
   console.log("  unlink [name]                Remove a site");
   console.log("  start|stop|restart <name>    Control a dev server");
   console.log("  edit <name>                  Change domain, port, name or command");
+  console.log("  editor <name>                Open a site folder in your editor");
   console.log("  logs <name> [--follow]       Stream or read site logs");
   console.log("  open [name]                  Show the app or open a site (alias: o)");
   console.log("");
@@ -481,6 +482,10 @@ async function main() {
         await unpark(rest[1]);
         return;
       }
+      if (action === "editor") {
+        await openEditor(rest[1]);
+        return;
+      }
       if (action === "edit" || action === "update") {
         const key = check(rest[1], "sites edit requires a site name.");
         await editSite(key);
@@ -512,6 +517,10 @@ async function main() {
         const services = await request("services.list");
         if (flags.json) printJson(services);
         else printServiceList(services);
+        return;
+      }
+      if (action === "editor") {
+        await openEditor(rest[1]);
         return;
       }
       if (action === "edit" || action === "update") {
@@ -551,6 +560,9 @@ async function main() {
       return;
     case "edit":
       await editSite(rest[0]);
+      return;
+    case "editor":
+      await openEditor(rest[0]);
       return;
     case "start":
     case "stop":
@@ -703,6 +715,13 @@ async function park(explicitPath, domain, forcedName) {
   else {
     console.log(`${c.green("parked")} ${result.site.domain}  ${c.dim(`:${result.site.port}`)}  ${c.dim(result.site.path)}`);
   }
+}
+
+async function openEditor(key) {
+  const target = check(key, "editor requires a site name.");
+  const result = await request("open.editor", { id: target });
+  if (flags.json) printJson(result);
+  else console.log(`${c.green("opened")} ${result.opened}  ${c.dim(`in ${result.editor}`)}`);
 }
 
 async function editSite(key) {

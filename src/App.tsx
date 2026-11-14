@@ -195,6 +195,12 @@ export default function App() {
     void api.openSite(site.id).catch((error) => notify("error", errorText(error)));
   };
 
+  const openInEditor = (site: Site) => {
+    void api
+      .openInEditor(site.id)
+      .catch((error) => notify("error", errorText(error)));
+  };
+
   const confirmRemove = async () => {
     if (!removeTarget) return;
     setRemoving(true);
@@ -256,9 +262,12 @@ export default function App() {
               sites={state.sites}
               now={now}
               busyId={busySite}
+              editorLabel={state.editorLabel}
               onAdd={() => setAddOpen(true)}
               onOpen={openSite}
               onLogs={(site) => openLogs({ type: "site", id: site.id })}
+              onEdit={setEditTarget}
+              onOpenEditor={openInEditor}
               onStart={(site) => void startSite(site)}
               onStop={stopSite}
               onRemove={setRemoveTarget}

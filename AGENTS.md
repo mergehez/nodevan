@@ -54,6 +54,9 @@ npm run tauri build -- --debug --bundles app   # packaging check
   process spawn so Vite accepts `.test` hosts.
 - The Caddyfile is generated from running sites and reloaded through
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
+- `settings.editor` holds a command, absolute path or `.app` bundle; when empty,
+  `support::resolve_editor` picks VS Code and then VS Code Insiders. The resolved
+  label travels as `AppState.editorLabel` and drives the site “…” menu.
 - Keep the Rust core lean and the bundle small; avoid new heavyweight crates.
 - The CLI (`bin/nodevan.js`) talks to `src-tauri/src/control.rs` over
   `/tmp/nodevan-<uid>.sock` (0600). Keep the JSON-line request/response

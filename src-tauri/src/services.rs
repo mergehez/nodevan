@@ -109,6 +109,7 @@ pub struct Binaries {
     pub mailpit: Option<PathBuf>,
     pub mysql_server: Option<PathBuf>,
     pub mysql_install: Option<PathBuf>,
+    pub editor: Option<support::Editor>,
 }
 
 impl Binaries {
@@ -127,6 +128,7 @@ impl Binaries {
             mailpit,
             mysql_server,
             mysql_install,
+            editor: support::resolve_editor(settings.editor.as_deref()),
         }
     }
 

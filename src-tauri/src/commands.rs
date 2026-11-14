@@ -187,6 +187,21 @@ pub async fn inspect_project(path: String) -> Result<ProjectInfo, String> {
 }
 
 #[tauri::command]
+pub fn open_site_in_editor(state: State<'_, AppState>, site_id: String) -> Result<(), String> {
+    let (path, editor) = {
+        let inner = state.inner.lock();
+        let runtime = inner
+            .sites
+            .get(&site_id)
+            .ok_or_else(|| "Site not found.".to_string())?;
+        (runtime.config.path.clone(), inner.binaries.editor.clone())
+    };
+    let editor =
+        editor.ok_or_else(|| "No editor configured. Pick one in Settings → Editor.".to_string())?;
+    editor.open(std::path::Path::new(&path))
+}
+
+#[tauri::command]
 pub async fn open_site(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let url = {
         let inner = state.inner.lock();

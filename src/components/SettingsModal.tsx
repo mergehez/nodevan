@@ -93,6 +93,7 @@ export function SettingsModal({
     mailpit: settings.mailpitBin ?? "",
     mysql: settings.mysqlBin ?? "",
   });
+  const [editor, setEditor] = useState(settings.editor ?? "");
   const [autoServices, setAutoServices] = useState(settings.autoStartServices);
   const [autoSites, setAutoSites] = useState(settings.autoStartSites);
   const [saving, setSaving] = useState(false);
@@ -143,6 +144,7 @@ export function SettingsModal({
         caddyBin: bins.caddy.trim() || null,
         mailpitBin: bins.mailpit.trim() || null,
         mysqlBin: bins.mysql.trim() || null,
+        editor: editor.trim() || null,
         autoStartServices: autoServices,
         autoStartSites: autoSites,
       };
@@ -388,6 +390,62 @@ export function SettingsModal({
                 use DBngin, or point to an existing server binary.
               </p>
             ) : null}
+          </div>
+        </section>
+
+        <section>
+          <p className="mb-1.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+            Editor
+          </p>
+          <div className="space-y-2 rounded-xl border border-white/[0.06] bg-white/[0.018] p-2.5">
+            <Field
+              label="Editor"
+              hint={
+                state.editorLabel ? (
+                  <span className="text-emerald-300/70">detected: {state.editorLabel}</span>
+                ) : (
+                  <span className="text-amber-200/70">not found</span>
+                )
+              }
+            >
+              <div className="flex gap-1">
+                <input
+                  value={editor}
+                  onChange={(event) => setEditor(event.target.value)}
+                  placeholder="Auto-detect VS Code, then VS Code Insiders"
+                  spellCheck={false}
+                  className={cn(inputClass, "h-7 flex-1 font-mono text-[9.5px]")}
+                />
+                <IconButton
+                  label="Choose editor"
+                  onClick={async () => {
+                    try {
+                      const picked = await pickBinary("Choose an editor binary or app");
+                      if (picked) setEditor(picked);
+                    } catch (err) {
+                      setError(String(err));
+                    }
+                  }}
+                  className="size-7"
+                >
+                  <FolderOpen className="size-3" />
+                </IconButton>
+                {editor ? (
+                  <IconButton
+                    label="Clear editor"
+                    onClick={() => setEditor("")}
+                    danger
+                    className="size-7"
+                  >
+                    <Trash2 className="size-3" />
+                  </IconButton>
+                ) : null}
+              </div>
+            </Field>
+            <p className="text-[9.5px] leading-snug text-zinc-500">
+              Used by the site menu to open a project folder. Leave empty to use VS Code or
+              VS Code Insiders when installed.
+            </p>
           </div>
         </section>
 

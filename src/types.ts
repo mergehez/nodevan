@@ -12,6 +12,7 @@ export interface Settings {
   caddyBin: string | null;
   mailpitBin: string | null;
   mysqlBin: string | null;
+  editor: string | null;
   autoStartServices: boolean;
   autoStartSites: boolean;
 }
@@ -66,6 +67,7 @@ export interface AppState {
   dns: DnsState;
   dataDir: string;
   version: string;
+  editorLabel: string | null;
 }
 
 export interface LogEntry {

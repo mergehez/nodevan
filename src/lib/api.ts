@@ -31,6 +31,8 @@ export const api = {
     invoke<ProjectInfo>("inspect_project", { path }),
 
   openSite: (id: string) => invoke<void>("open_site", { id }),
+  openInEditor: (siteId: string) =>
+    invoke<void>("open_site_in_editor", { siteId }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   openPath: (path: string) => invoke<void>("open_path", { path }),
   openDataDir: () => invoke<void>("open_data_dir"),
