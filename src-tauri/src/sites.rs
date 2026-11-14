@@ -88,17 +88,18 @@ impl SiteRuntime {
             started_at: self.started_at,
             error: self.error.clone(),
             url: settings.site_url(&self.config.domain),
-            expose_url: self
-                .config
-                .exposed
-                .then(|| {
-                    support::lan_ip()
-                        .map(|ip| format!("http://{ip}:{}", settings.expose_port))
-                        .unwrap_or_default()
-                })
-                .filter(|url| !url.is_empty()),
+            expose_url: expose_url(settings, self.config.exposed, support::lan_ip().as_deref()),
         }
     }
+}
+
+/// The phone-facing URL of an exposed site. Always HTTPS (Caddy serves the
+/// expose port with its internal CA).
+pub fn expose_url(settings: &Settings, exposed: bool, ip: Option<&str>) -> Option<String> {
+    if !exposed {
+        return None;
+    }
+    ip.map(|ip| format!("https://{ip}:{}", settings.expose_port))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -881,6 +882,17 @@ fn detect_framework(pkg: &Value) -> (String, FrameworkKind) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn share_urls_are_https() {
+        let settings = Settings::default();
+        assert_eq!(
+            expose_url(&settings, true, Some("192.168.1.42")).as_deref(),
+            Some("https://192.168.1.42:8090")
+        );
+        assert_eq!(expose_url(&settings, true, None), None);
+        assert_eq!(expose_url(&settings, false, Some("192.168.1.42")), None);
+    }
 
     fn project_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("nodevan-test-{name}-{}", Uuid::new_v4()));
