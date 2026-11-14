@@ -160,6 +160,12 @@ Only one site is exposed at a time; exposing another site moves it. The public
 `.test` routes keep rejecting non-loopback clients, and exposure survives
 restarts until you turn it off.
 
+LAN sharing is **plain HTTP**, so the browser treats it as an insecure origin.
+Apps that call secure-context APIs (`crypto.randomUUID`, service workers,
+clipboard, some auth libraries) will fail with a blank page there — use the
+public HTTPS tunnel for those, or serve the LAN listener over TLS with a CA the
+phone trusts.
+
 ### Public tunnels (cloudflared)
 
 The share dialog can also open a Cloudflare quick tunnel, which gives you a
