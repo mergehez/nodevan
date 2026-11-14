@@ -68,18 +68,66 @@ fn toggle_popover(app: &AppHandle, anchor: Option<(Rect, f64, f64)>) {
     let _ = window.set_focus();
 }
 
-fn show_popover(app: &AppHandle, event: Option<&str>) {
+/// Shows the panel. Used by the tray menu and when macOS reopens the app
+/// (Dock click, Finder, Spotlight), where the menu-bar icon is the anchor.
+pub fn show_popover(app: &AppHandle, event: Option<&str>) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
     if !window.is_visible().unwrap_or(false) {
-        let _ = window.center();
+        match tray_anchor(app) {
+            Some((rect, x, y)) => position_under_tray(&window, rect, x, y),
+            None => position_top_right(&window),
+        }
     }
     let _ = window.show();
     let _ = window.set_focus();
     if let Some(event) = event {
         let _ = app.emit(event, ());
     }
+}
+
+/// Shows the regular app window (480×680, native title bar) used when Nodevan
+/// is opened from the Dock, Finder or Spotlight.
+pub fn show_app_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("app") else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn tray_anchor(app: &AppHandle) -> Option<(Rect, f64, f64)> {
+    let rect = app.tray_by_id("nodevan")?.rect().ok()??;
+    let scale = app
+        .get_webview_window("main")
+        .and_then(|window| window.scale_factor().ok())
+        .unwrap_or(2.0);
+    let position = rect.position.to_physical::<f64>(scale);
+    let size = rect.size.to_physical::<f64>(scale);
+    Some((
+        rect,
+        position.x + size.width / 2.0,
+        position.y + size.height / 2.0,
+    ))
+}
+
+/// Fallback for when the tray icon has no rect yet (e.g. right after launch).
+fn position_top_right(window: &WebviewWindow) {
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        let _ = window.center();
+        return;
+    };
+    let scale = window.scale_factor().unwrap_or(2.0);
+    let outer = window
+        .outer_size()
+        .unwrap_or(tauri::PhysicalSize::new(550, 800));
+    let origin = monitor.position();
+    let size = monitor.size();
+    let x = origin.x as f64 + size.width as f64 - outer.width as f64 - 10.0;
+    let y = origin.y as f64 + 26.0 * scale;
+    let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
 }
 
 fn handle_menu(app: &AppHandle, id: &str) {
@@ -133,7 +181,7 @@ fn position_under_tray(window: &WebviewWindow, rect: Rect, click_x: f64, click_y
     let size = rect.size.to_physical::<f64>(scale);
     let outer = window
         .outer_size()
-        .unwrap_or(tauri::PhysicalSize::new(420, 580));
+        .unwrap_or(tauri::PhysicalSize::new(550, 800));
 
     let mut x = position.x + (size.width / 2.0) - (outer.width as f64 / 2.0);
     let mut y = position.y + size.height + 6.0;

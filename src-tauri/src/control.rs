@@ -298,13 +298,7 @@ async fn dispatch(
             Ok(json!({ "opened": url }))
         }
         "app.show" => {
-            if let Some(window) = app.get_webview_window("main") {
-                if !window.is_visible().unwrap_or(false) {
-                    let _ = window.center();
-                }
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            crate::tray::show_popover(app, None);
             Ok(json!({ "shown": true }))
         }
         "app.quit" => {

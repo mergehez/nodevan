@@ -22,6 +22,10 @@ pub fn run() {
             let state =
                 AppState::load(app.handle().clone()).map_err(|err| std::io::Error::other(err))?;
             app.manage(state);
+            // Menu-bar app: never claim a Dock icon or a Cmd+Tab slot, even
+            // while the regular app window is open.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             tray::setup(app.handle())?;
             commands::bootstrap(app.handle().clone());
 
@@ -49,7 +53,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            WindowEvent::Focused(false) => {
+            WindowEvent::Focused(false) if window.label() == "main" => {
                 let suppress = window
                     .app_handle()
                     .try_state::<AppState>()
@@ -101,11 +105,22 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Nodevan");
 
-    app.run(|app_handle, event| {
-        if let tauri::RunEvent::Exit = event {
+    app.run(|app_handle, event| match event {
+        // Opening Nodevan from Finder, Spotlight or the Dock should reveal the
+        // panel next to the menu-bar icon instead of doing nothing.
+        tauri::RunEvent::Ready => {
+            let handle = app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                tray::show_app_window(&handle);
+            });
+        }
+        tauri::RunEvent::Reopen { .. } => tray::show_app_window(app_handle),
+        tauri::RunEvent::Exit => {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state.shutdown();
             }
         }
+        _ => {}
     });
 }

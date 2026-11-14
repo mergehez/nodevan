@@ -245,10 +245,7 @@ pub fn set_suppress_hide(state: State<'_, AppState>, suppress: bool) {
 
 #[tauri::command]
 pub fn show_window(app: AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    crate::tray::show_popover(&app, None);
 }
 
 #[tauri::command]

@@ -9,6 +9,15 @@ import type { LogEntry, LogSource, Service, Site } from "../types";
 import { cn, formatClock } from "../lib/format";
 import { IconButton, Spinner } from "./primitives";
 
+const MIN_HEIGHT = 140;
+const DEFAULT_HEIGHT = 240;
+const HEIGHT_KEY = "nodevan.logs.height";
+
+function storedHeight() {
+  const value = Number(window.localStorage.getItem(HEIGHT_KEY));
+  return Number.isFinite(value) && value >= MIN_HEIGHT ? value : DEFAULT_HEIGHT;
+}
+
 const serviceLabels: Record<string, string> = {
   caddy: "Caddy",
   mailpit: "Mailpit",
@@ -33,8 +42,50 @@ export function LogDrawer({
   onClose: () => void;
 }) {
   const [stick, setStick] = useState(true);
+  const [height, setHeight] = useState(storedHeight);
+  const drag = useRef<{ startY: number; startHeight: number; max: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeKey = active ? `${active.type}:${active.id}` : "";
+
+  // Keep the drawer usable when the window shrinks below the saved height.
+  useEffect(() => {
+    const clamp = () => {
+      const max = Math.max(MIN_HEIGHT, window.innerHeight - 220);
+      setHeight((current) => Math.min(current, max));
+    };
+    clamp();
+    window.addEventListener("resize", clamp);
+    return () => window.removeEventListener("resize", clamp);
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(HEIGHT_KEY, String(Math.round(height)));
+  }, [height]);
+
+  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    drag.current = {
+      startY: event.clientY,
+      startHeight: height,
+      max: Math.max(MIN_HEIGHT, window.innerHeight - 220),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const resize = (event: React.PointerEvent<HTMLDivElement>) => {
+    const state = drag.current;
+    if (!state) return;
+    const next = state.startHeight + state.startY - event.clientY;
+    setHeight(Math.min(state.max, Math.max(MIN_HEIGHT, next)));
+  };
+
+  const endResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    drag.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
 
   const sources = [
     ...sites.map((site) => ({
@@ -89,7 +140,22 @@ export function LogDrawer({
   };
 
   return (
-    <div className="flex h-[204px] shrink-0 animate-slide-up flex-col border-t border-white/[0.07] bg-[#0B1220]">
+    <div
+      style={{ height }}
+      className="flex shrink-0 animate-slide-up flex-col border-t border-white/[0.07] bg-[#0B1220]"
+    >
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize logs"
+        onPointerDown={startResize}
+        onPointerMove={resize}
+        onPointerUp={endResize}
+        onPointerCancel={endResize}
+        className="group flex h-2.5 shrink-0 cursor-row-resize touch-none select-none items-center justify-center"
+      >
+        <span className="h-[3px] w-9 rounded-full bg-white/[0.12] transition-colors group-hover:bg-emerald-400/50 group-active:bg-emerald-400/70" />
+      </div>
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-white/[0.05] px-1.5">
         <div className="relative min-w-0 flex-1">
           <div className="no-scrollbar flex items-center gap-1 overflow-x-auto py-0.5 pl-1.5 pr-5">

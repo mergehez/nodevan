@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AddSiteModal } from "./components/AddSiteModal";
 import { Header } from "./components/Header";
 import { LogDrawer } from "./components/LogDrawer";
@@ -20,6 +21,16 @@ function errorText(error: unknown) {
   if (error instanceof Error) return error.message;
   return "Something went wrong.";
 }
+
+// The same UI renders in two windows: the 420×580 menu-bar popover and the
+// regular resizable app window opened from the Dock.
+const appWindow = (() => {
+  try {
+    return getCurrentWindow().label === "app";
+  } catch {
+    return false;
+  }
+})();
 
 export default function App() {
   const nodevan = useNodevan();
@@ -64,6 +75,8 @@ export default function App() {
         setSettingsOpen(false);
       } else if (drawerOpen) {
         setDrawerOpen(false);
+      } else if (appWindow) {
+        void getCurrentWindow().hide();
       } else {
         void api.hideWindow();
       }
@@ -196,8 +209,13 @@ export default function App() {
   };
 
   return (
-    <div className="h-full w-full p-[6px]">
-      <div className="relative flex h-full w-full flex-col overflow-hidden rounded-[15px] border border-white/[0.09] bg-[#0F172A]">
+    <div className={cn("h-full w-full", !appWindow && "p-[6px]")}>
+      <div
+        className={cn(
+          "relative flex h-full w-full flex-col overflow-hidden bg-[#0F172A]",
+          !appWindow && "rounded-[15px] border border-white/[0.09]",
+        )}
+      >
         <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[radial-gradient(70%_100%_at_50%_0%,rgba(16,185,129,0.10),transparent_72%)]" />
 
         <div className="relative z-10 flex h-full min-h-0 flex-col">

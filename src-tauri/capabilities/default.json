@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the Nodevan popover window.",
-  "windows": ["main"],
+  "description": "Permissions for the Nodevan popover and main window.",
+  "windows": ["main", "app"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

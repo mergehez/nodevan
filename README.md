@@ -9,14 +9,14 @@
   Local Node.js Development Environment
 ```
 
-A compact macOS menu-bar dev suite for Node.js, inspired by Laravel Herd. Nodevan gives local projects `.test` domains with HTTPS, runs Caddy / Mailpit / MySQL, supervises dev servers, and streams their logs — all from a 420×580 popover with no Dock icon.
+A compact macOS menu-bar dev suite for Node.js, inspired by Laravel Herd. Nodevan gives local projects `.test` domains with HTTPS, runs Caddy / Mailpit / MySQL, supervises dev servers, and streams their logs — all from a 550×800 popover plus a matching resizable app window.
 
 > Migrating from the working title? On first launch Nodevan renames
 > `~/Library/Application Support/NodeHerd` to `.../Nodevan`, preserving settings,
 > sites, certificates and databases.
 
 ```
-menu bar icon → 420×580 popover → Tauri IPC → Rust core
+menu bar icon → 550×800 popover → Tauri IPC → Rust core
                                                 ├─ Caddy sidecar + admin API
                                                 ├─ Mailpit sidecar
                                                 ├─ MySQL server
@@ -34,7 +34,7 @@ menu bar icon → 420×580 popover → Tauri IPC → Rust core
 - **Service control.** Start, stop and restart Caddy and Mailpit; MySQL can be started when a server binary is available.
 - **Site registry.** Per-folder config in `sites.json`, automatic framework detection, port assignment in the 4100–4200 range, and a deterministic start command with `{port}` substitution.
 - **Live logs.** stdout/stderr are read line-by-line, ANSI-stripped, retained in a 500-line ring buffer, and streamed to the UI with Tauri events.
-- **Compact dark UI.** React + Tailwind CSS + Lucide icons, with a collapsible terminal drawer.
+- **Compact dark UI.** React + Tailwind CSS + Lucide icons, with a collapsible, drag-resizable terminal drawer.
 
 ## Requirements
 
