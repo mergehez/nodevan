@@ -352,10 +352,18 @@ pub fn bootstrap(app: AppHandle) {
         tokio::time::sleep(Duration::from_millis(600)).await;
         let (auto_services, auto_sites, site_ids) = {
             let inner = state.inner.lock();
+            // Oldest first: Vite's HMR server uses a fixed port, so a stable
+            // start order keeps the bridge on the same site across launches.
+            let mut ordered: Vec<(i64, String)> = inner
+                .sites
+                .values()
+                .map(|runtime| (runtime.config.created_at, runtime.config.id.clone()))
+                .collect();
+            ordered.sort_by_key(|(created, _)| *created);
             (
                 inner.settings.auto_start_services,
                 inner.settings.auto_start_sites,
-                inner.sites.keys().cloned().collect::<Vec<_>>(),
+                ordered.into_iter().map(|(_, id)| id).collect::<Vec<_>>(),
             )
         };
 
@@ -373,6 +381,23 @@ pub fn bootstrap(app: AppHandle) {
             for id in site_ids {
                 if let Err(err) = sites::start(&state, &id).await {
                     state.notice("warn", err);
+                }
+                // Start sites one at a time so a fixed HMR port is claimed in
+                // the same order every launch (oldest site first).
+                for _ in 0..40 {
+                    let status = state
+                        .inner
+                        .lock()
+                        .sites
+                        .get(&id)
+                        .map(|runtime| runtime.status);
+                    if matches!(
+                        status,
+                        Some(crate::sites::SiteStatus::Running | crate::sites::SiteStatus::Error)
+                    ) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
                 }
             }
         }

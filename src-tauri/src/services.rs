@@ -293,11 +293,21 @@ impl AppState {
                 .collect();
             running.sort_by_key(|site| site.created_at);
             let sites: Vec<SiteConfig> = running.into_iter().cloned().collect();
+            let hmr_ports: std::collections::HashMap<String, u16> = inner
+                .sites
+                .values()
+                .filter_map(|runtime| {
+                    runtime
+                        .hmr_port
+                        .map(|port| (runtime.config.id.clone(), port))
+                })
+                .collect();
             build_caddyfile(
                 &inner.settings,
                 &sites,
                 &self.paths.caddy_storage,
                 support::lan_ip().as_deref(),
+                &hmr_ports,
             )
         };
         fs::write(&self.paths.caddyfile, &caddyfile)
@@ -311,6 +321,7 @@ pub fn build_caddyfile(
     sites: &[SiteConfig],
     storage: &Path,
     lan_ip: Option<&str>,
+    hmr_ports: &std::collections::HashMap<String, u16>,
 ) -> String {
     let storage = storage
         .display()
@@ -353,6 +364,24 @@ pub fn build_caddyfile(
             "\nhttp://{} {{\n\troute {{\n{}\t\tredir {} permanent\n\t}}\n}}\n",
             site.domain, LOCAL_GUARD, redirect
         ));
+    }
+
+    // Vite's HMR server listens on its own port. Bridge it through the site's
+    // own HTTPS origin (same host, extra port) so secure-context pages can
+    // connect without touching the project's vite.config.
+    if let Some(ip) = lan_ip {
+        for site in sites {
+            let Some(hmr) = hmr_ports.get(&site.id).copied() else {
+                continue;
+            };
+            if hmr == site.port {
+                continue;
+            }
+            out.push_str(&format!(
+                "\nhttps://{}:{} {{\n\tbind 127.0.0.1 ::1\n\ttls internal\n\treverse_proxy {ip}:{hmr}\n}}\n",
+                site.domain, hmr
+            ));
+        }
     }
 
     // LAN sharing for phone testing: HTTPS with Caddy's internal CA so the
@@ -1003,6 +1032,7 @@ mod tests {
             &[site],
             Path::new("/tmp/caddy storage"),
             Some("192.168.1.42"),
+            &hmr_ports(),
         );
         assert!(file.contains("https://api.test"));
         assert!(file.contains("reverse_proxy 127.0.0.1:4101"));
@@ -1012,6 +1042,39 @@ mod tests {
         assert!(file.contains("@not_local not remote_ip 127.0.0.1/32 ::1/128"));
         assert!(file.contains("route {"));
         assert!(file.contains("tls internal"));
+    }
+
+    fn hmr_ports() -> std::collections::HashMap<String, u16> {
+        std::collections::HashMap::new()
+    }
+
+    #[test]
+    fn caddyfile_bridges_hmr_on_its_own_port() {
+        let settings = Settings::default();
+        let site = SiteConfig {
+            id: "1".into(),
+            name: "api".into(),
+            domain: "api.test".into(),
+            path: "/tmp/api".into(),
+            start_command: "npm run dev".into(),
+            port: 4101,
+            framework: "Vite".into(),
+            node_version: None,
+            exposed: false,
+            created_at: 1,
+        };
+        let mut ports = std::collections::HashMap::new();
+        ports.insert("1".to_string(), 24678);
+        let file = build_caddyfile(
+            &settings,
+            &[site],
+            Path::new("/tmp/caddy"),
+            Some("192.168.1.42"),
+            &ports,
+        );
+        assert!(file.contains("https://api.test:24678 {"));
+        assert!(file.contains("bind 127.0.0.1 ::1"));
+        assert!(file.contains("reverse_proxy 192.168.1.42:24678"));
     }
 
     #[test]
@@ -1034,6 +1097,7 @@ mod tests {
             &[site],
             Path::new("/tmp/caddy"),
             Some("192.168.1.42"),
+            &hmr_ports(),
         );
         let block = file
             .split("\nhttps://192.168.1.42:8090 {")
@@ -1064,6 +1128,7 @@ mod tests {
             &[site],
             Path::new("/tmp/caddy"),
             Some("192.168.1.42"),
+            &hmr_ports(),
         );
         assert!(!file.contains(":8090 {"));
         assert!(!file.contains("reverse_proxy 127.0.0.1:4101\n}\n"));
@@ -1084,7 +1149,13 @@ mod tests {
             exposed: true,
             created_at: 1,
         };
-        let file = build_caddyfile(&settings, &[site], Path::new("/tmp/caddy"), None);
+        let file = build_caddyfile(
+            &settings,
+            &[site],
+            Path::new("/tmp/caddy"),
+            None,
+            &hmr_ports(),
+        );
         assert!(!file.contains(":8090 {"));
     }
 
@@ -1108,13 +1179,20 @@ mod tests {
             &[site("1", "a.test", 4101), site("2", "b.test", 4102)],
             Path::new("/tmp/caddy"),
             Some("192.168.1.42"),
+            &hmr_ports(),
         );
         assert_eq!(file.matches("\nhttps://192.168.1.42:8090 {").count(), 1);
     }
 
     #[test]
     fn caddyfile_without_sites_is_valid_globals_only() {
-        let file = build_caddyfile(&Settings::default(), &[], Path::new("/tmp/caddy"), None);
+        let file = build_caddyfile(
+            &Settings::default(),
+            &[],
+            Path::new("/tmp/caddy"),
+            None,
+            &hmr_ports(),
+        );
         assert!(file.starts_with("{\n"));
         assert!(file.contains("admin 127.0.0.1:2019"));
         assert!(!file.contains("reverse_proxy"));

@@ -282,6 +282,79 @@ fn find_dbngin_mysql_in(root: &Path, names: &[&str]) -> Option<PathBuf> {
     None
 }
 
+/// Parses the `-Fn` output of `lsof` into (address, port) pairs.
+pub fn parse_lsof_ports(output: &str) -> Vec<(String, u16)> {
+    let mut ports = Vec::new();
+    for line in output.lines() {
+        let Some(name) = line.strip_prefix('n') else {
+            continue;
+        };
+        let Some((address, port)) = name.rsplit_once(':') else {
+            continue;
+        };
+        let Ok(port) = port.parse::<u16>() else {
+            continue;
+        };
+        let address = address.trim_matches(['[', ']']).to_string();
+        if !ports.contains(&(address.clone(), port)) {
+            ports.push((address, port));
+        }
+    }
+    ports
+}
+
+/// TCP ports a site's process group listens on, with the bound address.
+pub fn group_listening_ports(leader_pid: u32) -> Vec<(String, u16)> {
+    let Ok(ps) = Command::new("/bin/ps")
+        .args(["-axo", "pid=,pgid="])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&ps.stdout);
+    let mut members: Vec<String> = Vec::new();
+    let mut group = None;
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(pid), Some(pgid)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if pgid.parse::<u32>() == Ok(leader_pid) || pid.parse::<u32>() == Ok(leader_pid) {
+            group = Some(pgid.to_string());
+            members.push(pid.to_string());
+        }
+    }
+    if let Some(group) = group {
+        for line in text.lines() {
+            let mut parts = line.split_whitespace();
+            let (Some(pid), Some(pgid)) = (parts.next(), parts.next()) else {
+                continue;
+            };
+            if pgid == group && !members.iter().any(|member| member == pid) {
+                members.push(pid.to_string());
+            }
+        }
+    }
+    if members.is_empty() {
+        return Vec::new();
+    }
+    let Ok(lsof) = Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-p",
+            &members.join(","),
+            "-iTCP",
+            "-sTCP:LISTEN",
+            "-Fn",
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    parse_lsof_ports(&String::from_utf8_lossy(&lsof.stdout))
+}
+
 /// Best-effort LAN IPv4 for phone testing. Prefers Wi-Fi (`en0`).
 pub fn lan_ip() -> Option<String> {
     let output = Command::new("/sbin/ifconfig").output().ok()?;
@@ -700,6 +773,19 @@ mod tests {
         let listener = TcpListener::bind(("0.0.0.0", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         assert!(!is_port_free(port));
+    }
+
+    #[test]
+    fn parses_listening_ports() {
+        let output = "p1234\nfcwd\n\u{2f}\nn*:24678\np5678\nn127.0.0.1:9000\nn[::1]:9001\nnbad\n";
+        assert_eq!(
+            parse_lsof_ports(output),
+            vec![
+                ("*".to_string(), 24678),
+                ("127.0.0.1".to_string(), 9000),
+                ("::1".to_string(), 9001),
+            ]
+        );
     }
 
     #[test]

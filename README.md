@@ -147,6 +147,18 @@ development account: **user `root`, empty password**. If DBngin's MySQL is
 already running on 3306, Nodevan shows that in the service row; stop it in
 DBngin first or change Nodevan's MySQL port.
 
+## Hot reload
+
+Vite's HMR server listens on its own port (24678 in AdonisJS-style setups).
+Nodevan detects that listener inside the site's process group and publishes the
+same domain on that port through Caddy — loopback bound, internal TLS, proxying
+to the HMR server — so the browser's `wss://<domain>:<port>` connection is
+accepted. HMR works on `.test` domains without editing `vite.config.ts`.
+
+Only one site at a time can own a fixed HMR port, so sites are started
+oldest-first and the same site keeps it across launches. Exposed (LAN and tunnel)
+URLs don't get HMR; use `.test` on the Mac for live reload.
+
 ### Testing on your phone (LAN)
 
 Open a running site's “…” menu and choose **Expose to devices in LAN**. Caddy

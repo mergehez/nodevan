@@ -54,6 +54,10 @@ npm run tauri build -- --debug --bundles app   # packaging check
   process spawn so Vite accepts `.test` hosts.
 - The Caddyfile is generated from running sites and reloaded through
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
+- HMR: `sites.rs` detects the extra listening port in the site's process group
+  and `build_caddyfile` adds an HTTPS listener on `https://<domain>:<hmr>` bound
+  to loopback, proxying to the LAN IP. Sites auto-start oldest-first so a fixed
+  HMR port is claimed deterministically.
 - One site at a time may set `exposed`; the Caddyfile then adds an HTTPS listener
   on `settings.exposePort` (site address = LAN IP, `tls internal`) without the
   loopback guard. Keep that guard on the `.test` virtual hosts. Exposing requires

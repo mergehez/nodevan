@@ -46,6 +46,7 @@ pub struct SiteConfig {
 
 pub struct SiteRuntime {
     pub config: SiteConfig,
+    pub hmr_port: Option<u16>,
     pub status: SiteStatus,
     pub child: Option<tokio::process::Child>,
     pub pid: Option<u32>,
@@ -71,6 +72,7 @@ impl SiteRuntime {
     pub fn new(config: SiteConfig) -> Self {
         Self {
             config,
+            hmr_port: None,
             status: SiteStatus::Stopped,
             child: None,
             pid: None,
@@ -548,6 +550,9 @@ pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
 
     state.push_site_log(id, "system", format!("$ {command_line}"));
     spawn_site_supervisor(state.clone(), id.to_string(), generation, port);
+    if let Some(pid) = pid {
+        spawn_hmr_detector(state.clone(), id.to_string(), generation, port, pid);
+    }
     state.emit();
     let _ = services::apply_caddy(state).await;
     Ok(())
@@ -565,6 +570,7 @@ pub async fn stop(state: &AppState, id: &str) -> Result<(), String> {
         runtime.status = SiteStatus::Stopped;
         runtime.started_at = None;
         runtime.error = None;
+        runtime.hmr_port = None;
         runtime.child.take();
         runtime.pid.take()
     };
@@ -593,6 +599,77 @@ where
         while let Ok(Some(line)) = lines.next_line().await {
             let clean = support::strip_ansi(&line);
             state.push_site_log(&id, stream, clean);
+        }
+    });
+}
+
+/// Watches the site's process group for an extra listening port (Vite's HMR
+/// server) and exposes it through Caddy on the site's own domain so HTTPS pages
+/// can reach it without project changes.
+fn spawn_hmr_detector(state: AppState, id: String, generation: u64, port: u16, pid: u32) {
+    tauri::async_runtime::spawn(async move {
+        let started = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let alive = {
+                let inner = state.inner.lock();
+                inner
+                    .sites
+                    .get(&id)
+                    .map(|runtime| {
+                        runtime.generation == generation
+                            && matches!(runtime.status, SiteStatus::Running | SiteStatus::Starting)
+                    })
+                    .unwrap_or(false)
+            };
+            if !alive {
+                return;
+            }
+            let lan = support::lan_ip();
+            let candidates: Vec<u16> = support::group_listening_ports(pid)
+                .into_iter()
+                .filter(|(address, candidate)| {
+                    *candidate != port
+                        && (*address == "*"
+                            || address == "0.0.0.0"
+                            || address == "::"
+                            || Some(address.as_str()) == lan.as_deref())
+                })
+                .map(|(_, candidate)| candidate)
+                .collect();
+            let chosen = candidates.first().copied();
+            let current = state.inner.lock().sites.get(&id).and_then(|r| r.hmr_port);
+
+            if let Some(hmr) = chosen {
+                if current == Some(hmr) {
+                    return;
+                }
+                {
+                    let mut inner = state.inner.lock();
+                    let Some(runtime) = inner.sites.get_mut(&id) else {
+                        return;
+                    };
+                    if runtime.generation != generation {
+                        return;
+                    }
+                    runtime.hmr_port = Some(hmr);
+                }
+                state.push_site_log(&id, "system", format!("Live reload bridged on port {hmr}."));
+                let _ = services::apply_caddy(&state).await;
+                state.emit();
+                return;
+            }
+
+            if started.elapsed() > Duration::from_secs(15) {
+                if current.is_some() {
+                    if let Some(runtime) = state.inner.lock().sites.get_mut(&id) {
+                        runtime.hmr_port = None;
+                    }
+                    let _ = services::apply_caddy(&state).await;
+                    state.emit();
+                }
+                return;
+            }
         }
     });
 }
