@@ -56,7 +56,7 @@ describe("ExposeModal", () => {
 
     expect(screen.getByText("https://192.168.1.42:8090")).toBeTruthy();
     expect(screen.getByText(/store-api\.test · port 4100/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /save ca for phone/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /save ca for phone \(optional\)/i })).toBeTruthy();
     expect(container.querySelector("svg[aria-label*='on your network QR code']")).toBeTruthy();
   });
 

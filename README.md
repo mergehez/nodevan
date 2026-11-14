@@ -161,12 +161,13 @@ restarts until you turn it off.
 
 Because the listener is HTTPS, the page is a **secure context**, so
 `crypto.randomUUID`, service workers and similar APIs work. The certificate is
-signed by Nodevan's local CA, so the phone shows a warning until you install it:
-use **Save CA for phone** in the share dialog, transfer `nodevan-ca.crt` to the
-device, then install it under *Settings → Security → Encryption & credentials →
-Install a certificate → CA certificate* (iOS: install the profile, then enable it
-under *General → About → Certificate Trust Settings*). Without the CA, choose
-**Advanced → Proceed** to continue with a warning.
+signed by Nodevan's local CA, so the browser shows a warning. Installing the CA
+is optional: either tap **Advanced → Proceed**, or use **Save CA for phone
+(optional)** in the share dialog, transfer `nodevan-ca.crt` to the device, then
+install it under *Settings → Security → Encryption & credentials → Install a
+certificate → CA certificate* (iOS: install the profile, then enable it under
+*General → About → Certificate Trust Settings*). The page is a secure context
+either way.
 
 ### Public tunnels (cloudflared)
 

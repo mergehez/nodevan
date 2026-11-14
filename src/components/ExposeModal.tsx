@@ -135,7 +135,7 @@ export function ExposeModal({
                   className="h-6 w-full text-[9.5px]"
                 >
                   <ShieldCheck className="size-2.5" />
-                  Save CA for phone
+                  Save CA for phone (optional)
                 </Button>
                 <Button
                   onClick={() => onToggleLan(false)}
@@ -151,7 +151,8 @@ export function ExposeModal({
                   </p>
                 ) : null}
                 <p className="text-[9px] leading-relaxed text-zinc-500">
-                  HTTPS uses the Nodevan CA. Install it on your phone to remove the warning.
+                  HTTPS uses the Nodevan CA. Installing it is optional — without it, tap
+                  "Advanced → Proceed" past the browser warning.
                 </p>
               </>
             ) : site.exposed ? (
