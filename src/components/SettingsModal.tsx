@@ -10,7 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { AppState, Settings } from "../types";
-import { api, pickBinary } from "../lib/api";
+import { api, pickBinary, pickDirectory } from "../lib/api";
 import { cn, shortenPath } from "../lib/format";
 import {
   Badge,
@@ -93,6 +93,7 @@ export function SettingsModal({
     mailpit: settings.mailpitBin ?? "",
     mysql: settings.mysqlBin ?? "",
   });
+  const [mysqlDataDir, setMysqlDataDir] = useState(settings.mysqlDataDir ?? "");
   const [editor, setEditor] = useState(settings.editor ?? "");
   const [autoServices, setAutoServices] = useState(settings.autoStartServices);
   const [autoSites, setAutoSites] = useState(settings.autoStartSites);
@@ -144,6 +145,7 @@ export function SettingsModal({
         caddyBin: bins.caddy.trim() || null,
         mailpitBin: bins.mailpit.trim() || null,
         mysqlBin: bins.mysql.trim() || null,
+        mysqlDataDir: mysqlDataDir.trim() || null,
         editor: editor.trim() || null,
         autoStartServices: autoServices,
         autoStartSites: autoSites,
@@ -384,6 +386,54 @@ export function SettingsModal({
                 </div>
               </Field>
             ))}
+            <Field
+              label="MySQL data folder"
+              hint={
+                mysqlDataDir ? (
+                  <span className="text-cyan-200/70">shared</span>
+                ) : (
+                  "Nodevan's own"
+                )
+              }
+            >
+              <div className="flex gap-1">
+                <input
+                  value={mysqlDataDir}
+                  onChange={(event) => setMysqlDataDir(event.target.value)}
+                  placeholder="Nodevan's own mysql-data folder"
+                  spellCheck={false}
+                  className={cn(inputClass, "h-7 flex-1 font-mono text-[9.5px]")}
+                />
+                <IconButton
+                  label="Choose MySQL data folder"
+                  onClick={async () => {
+                    try {
+                      const picked = await pickDirectory("Choose a MySQL data folder");
+                      if (picked) setMysqlDataDir(picked);
+                    } catch (err) {
+                      setError(String(err));
+                    }
+                  }}
+                  className="size-7"
+                >
+                  <FolderOpen className="size-3" />
+                </IconButton>
+                {mysqlDataDir ? (
+                  <IconButton
+                    label="Use Nodevan's own data folder"
+                    onClick={() => setMysqlDataDir("")}
+                    danger
+                    className="size-7"
+                  >
+                    <Trash2 className="size-3" />
+                  </IconButton>
+                ) : null}
+              </div>
+            </Field>
+            <p className="text-[9.5px] leading-snug text-zinc-500">
+              Point this at DBngin's data folder to keep your existing databases. Stop the
+              other MySQL before starting Nodevan's.
+            </p>
             {!onboarding.mysqlInstalled ? (
               <p className="text-[9.5px] leading-snug text-zinc-400">
                 Install MySQL with <span className="font-mono text-zinc-300">brew install mysql</span>{" "}

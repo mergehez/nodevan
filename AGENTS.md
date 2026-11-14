@@ -77,5 +77,7 @@ npm run tauri build -- --debug --bundles app   # packaging check
   probe `0.0.0.0`, not loopback; other services still bind loopback.
 - MySQL is intentionally not bundled; resolve `mysqld`/`mariadbd` from settings,
   the app bundle, `$PATH`, or DBngin's `/Users/Shared/DBngin/mysql/*/bin`.
+  `settings.mysqlDataDir` may point at DBngin's data folder; never initialize a
+  custom data folder that already has data, and never run two servers on it.
 - `/etc/resolver/test` and CA trust operations require administrator access and
   must go through `support::run_admin`.

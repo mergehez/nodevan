@@ -70,7 +70,17 @@ impl AppState {
     pub fn load(app: AppHandle) -> Result<Self, String> {
         let paths =
             AppPaths::resolve(&app).map_err(|err| format!("Could not create app data: {err}"))?;
-        let settings = settings::load(&paths.settings_file);
+        let mut settings = settings::load(&paths.settings_file);
+        // First run with DBngin around: keep using its databases instead of
+        // starting MySQL on an empty private data folder.
+        if settings.mysql_data_dir.is_none()
+            && !support::mysql_data_has_user_databases(&paths.mysql_data)
+        {
+            if let Some(dbngin) = support::dbngin_mysql_data_dir(settings.mysql_port) {
+                settings.mysql_data_dir = Some(dbngin.display().to_string());
+                let _ = settings::save(&paths.settings_file, &settings);
+            }
+        }
         let dns_port = settings.dns_port;
         let configs = sites::load(&paths)?;
 

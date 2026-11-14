@@ -545,13 +545,26 @@ async fn start_mailpit(state: &AppState, generation: u64, binary: &Path) -> Resu
 // ---------------------------------------------------------------------------
 
 async fn start_mysql(state: &AppState, generation: u64, binary: &Path) -> Result<(), String> {
-    let (port, install_binary) = {
+    let (port, install_binary, sql_data_dir, custom_data_dir) = {
         let inner = state.inner.lock();
+        let custom = inner
+            .settings
+            .mysql_data_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| PathBuf::from(support::shellexpand(value)));
+        let data_dir = custom
+            .clone()
+            .unwrap_or_else(|| state.paths.mysql_data.clone());
         (
             inner.settings.mysql_port,
             inner.binaries.mysql_install.clone(),
+            data_dir,
+            custom,
         )
     };
+    let data_dir = sql_data_dir;
     if !support::is_port_free(port) {
         if support::dbngin_mysql_running() {
             return Err(format!(
@@ -560,11 +573,17 @@ async fn start_mysql(state: &AppState, generation: u64, binary: &Path) -> Result
         }
         return Err(format!("MySQL port {port} is already in use."));
     }
-    if !state.paths.mysql_data.join("mysql").exists() {
-        initialize_mysql(state, binary, install_binary.as_deref()).await?;
+    if !data_dir.join("mysql").exists() {
+        if custom_data_dir.is_some() {
+            return Err(format!(
+                "{} is not a MySQL data folder. Pick the folder that contains a `mysql` directory, or clear the data folder in Settings.",
+                data_dir.display()
+            ));
+        }
+        initialize_mysql(state, binary, install_binary.as_deref(), &data_dir).await?;
     }
 
-    let init_file = state.paths.mysql_data.join("nodevan-init.sql");
+    let init_file = data_dir.join("nodevan-init.sql");
     ensure_mysql_init_file(&init_file)?;
     let is_mariadb = binary
         .file_name()
@@ -573,17 +592,17 @@ async fn start_mysql(state: &AppState, generation: u64, binary: &Path) -> Result
 
     let mut command = Command::new(binary);
     command
-        .arg(format!("--datadir={}", state.paths.mysql_data.display()))
+        .arg(format!("--datadir={}", data_dir.display()))
         .arg(format!("--port={port}"))
         .arg(format!("--socket={}", state.paths.mysql_socket.display()))
         .arg(format!(
             "--pid-file={}",
-            state.paths.mysql_data.join("mysqld.pid").display()
+            data_dir.join("mysqld.pid").display()
         ))
         .arg("--bind-address=127.0.0.1")
         .arg("--skip-name-resolve")
         .arg(format!("--init-file={}", init_file.display()))
-        .current_dir(&state.paths.mysql_data)
+        .current_dir(&data_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -627,8 +646,8 @@ async fn initialize_mysql(
     state: &AppState,
     server: &Path,
     install_binary: Option<&Path>,
+    data_dir: &Path,
 ) -> Result<(), String> {
-    let data_dir = &state.paths.mysql_data;
     fs::create_dir_all(data_dir)
         .map_err(|err| format!("Could not create MySQL data directory: {err}"))?;
 

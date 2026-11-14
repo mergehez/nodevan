@@ -139,7 +139,8 @@ the variable.
 MySQL is not bundled. Nodevan auto-detects DBngin engines
 (`/Users/Shared/DBngin/mysql/*/bin`), Homebrew/`$PATH`, or a custom binary in
 **Settings → Tools → MySQL**. Data lives in
-`~/Library/Application Support/Nodevan/mysql-data`.
+`~/Library/Application Support/Nodevan/mysql-data` unless you point **MySQL data
+folder** at another datadir.
 
 The managed server listens only on `127.0.0.1` and is initialized with a local
 development account: **user `root`, empty password**. If DBngin's MySQL is
@@ -154,6 +155,16 @@ first one found. Set **Settings → Editor** to any command on `PATH`, an absolu
 binary path, or an `.app` bundle. When no editor is configured the menu entry is
 hidden.
 
+### Reusing DBngin's databases
+
+Nodevan reads DBngin's engine list
+(`~/Library/Application Support/com.tinyapp.DBngin/Data/DBEngines.plist`). When
+Nodevan's own `mysql-data` folder has no databases yet, it adopts the DBngin data
+folder for the matching port on first launch, so existing databases keep working.
+You can change or clear that folder in **Settings → Tools → MySQL data folder**.
+Only one server may use a data folder at a time: stop DBngin's MySQL before
+starting Nodevan's, and vice versa.
+
 ## Where things live
 
 ```
@@ -164,7 +175,7 @@ hidden.
 ├── nodevan-root-ca.pem / nodevan-root-ca.key   branded CA aliases
 ├── caddy/             Caddy storage + local CA (CN: Nodevan Local Development CA)
 ├── mailpit/           Mailpit database
-└── mysql-data/        MySQL data directory
+└── mysql-data/        MySQL data directory (unless a shared folder is set)
 ```
 
 Logs are memory-only and reset when the app quits.

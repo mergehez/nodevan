@@ -283,10 +283,68 @@ fn find_dbngin_mysql_in(root: &Path, names: &[&str]) -> Option<PathBuf> {
 }
 
 pub fn dbngin_mysql_running() -> bool {
+    // Nodevan runs DBngin's `mysqld` binary with its own data folder, so skip
+    // the processes whose data dir lives under Nodevan.
     Command::new("/usr/bin/pgrep")
-        .args(["-f", "/Users/Shared/DBngin/mysql"])
+        .args(["-fl", "/Users/Shared/DBngin/mysql"])
         .output()
-        .map(|out| out.status.success())
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout).lines().any(|line| {
+                line.contains("/Users/Shared/DBngin/mysql") && !line.contains("Nodevan")
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// DBngin keeps its engine list in a plist; each entry maps a name to the
+/// data folder, MySQL version and port it was created with.
+pub fn dbngin_mysql_data_dir(preferred_port: u16) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    let plist = PathBuf::from(&home)
+        .join("Library/Application Support/com.tinyapp.DBngin/Data/DBEngines.plist");
+    let output = Command::new("/usr/bin/plutil")
+        .args(["-convert", "json", "-o", "-"])
+        .arg(&plist)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let engines: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).ok()?;
+    let mut candidates: Vec<(bool, PathBuf)> = engines
+        .iter()
+        .filter_map(|engine| {
+            let kind = engine.get("Type")?.as_str()?.to_ascii_lowercase();
+            if !kind.contains("mysql") && !kind.contains("maria") {
+                return None;
+            }
+            let path = PathBuf::from(engine.get("DBPath")?.as_str()?);
+            if !path.join("mysql").is_dir() {
+                return None;
+            }
+            let port = engine
+                .get("Port")
+                .and_then(|value| value.as_str())
+                .and_then(|value| value.parse::<u16>().ok())
+                .unwrap_or_default();
+            Some((port == preferred_port, path))
+        })
+        .collect();
+    candidates.sort_by_key(|(matches_port, _)| !*matches_port);
+    candidates.into_iter().next().map(|(_, path)| path)
+}
+
+/// True when the data folder holds schemas beyond the MySQL system ones.
+pub fn mysql_data_has_user_databases(dir: &Path) -> bool {
+    const SYSTEM: [&str; 4] = ["mysql", "performance_schema", "sys", "test"];
+    fs::read_dir(dir)
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let is_dir = entry.path().is_dir();
+                is_dir && !name.starts_with('#') && !SYSTEM.contains(&name.as_str())
+            })
+        })
         .unwrap_or(false)
 }
 
@@ -613,6 +671,21 @@ mod tests {
         let listener = TcpListener::bind(("0.0.0.0", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         assert!(!is_port_free(port));
+    }
+
+    #[test]
+    fn detects_user_databases_in_data_folder() {
+        let dir = std::env::temp_dir().join(format!(
+            "nodevan-mysql-data-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        for schema in ["mysql", "performance_schema", "sys"] {
+            fs::create_dir_all(dir.join(schema)).unwrap();
+        }
+        assert!(!mysql_data_has_user_databases(&dir));
+        fs::create_dir_all(dir.join("store_api")).unwrap();
+        assert!(mysql_data_has_user_databases(&dir));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

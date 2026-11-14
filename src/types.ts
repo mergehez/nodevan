@@ -12,6 +12,7 @@ export interface Settings {
   caddyBin: string | null;
   mailpitBin: string | null;
   mysqlBin: string | null;
+  mysqlDataDir: string | null;
   editor: string | null;
   autoStartServices: boolean;
   autoStartSites: boolean;
