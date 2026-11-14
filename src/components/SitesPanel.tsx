@@ -13,6 +13,7 @@ import {
   Terminal,
   Trash2,
   WifiOff,
+  X,
 } from "lucide-react";
 import type { Site } from "../types";
 import { cn, formatUptime } from "../lib/format";
@@ -159,18 +160,24 @@ function SiteCard({
             >
               <Square className="size-2.5 fill-current" />
             </IconButton>
+          ) : starting || busy ? (
+            <IconButton
+              label="Cancel"
+              onClick={onStop}
+              className="group size-6 text-amber-200/80 hover:bg-rose-500/10 hover:text-rose-300"
+            >
+              <span className="relative grid place-items-center">
+                <Spinner className="size-3 transition-opacity group-hover:opacity-0" />
+                <X className="absolute size-3 opacity-0 transition-opacity group-hover:opacity-100" />
+              </span>
+            </IconButton>
           ) : (
             <IconButton
               label={`Start ${site.domain}`}
               onClick={onStart}
-              disabled={busy || starting}
               className="size-6 text-emerald-300/80 hover:text-emerald-200"
             >
-              {busy || starting ? (
-                <Spinner className="size-3" />
-              ) : (
-                <Play className="size-3 fill-current" />
-              )}
+              <Play className="size-3 fill-current" />
             </IconButton>
           )}
           <IconButton

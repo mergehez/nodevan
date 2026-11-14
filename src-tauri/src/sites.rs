@@ -743,7 +743,7 @@ fn spawn_site_supervisor(state: AppState, id: String, generation: u64, port: u16
                 } else if !terminated && !ready && started.elapsed() > Duration::from_secs(60) {
                     runtime.status = SiteStatus::Error;
                     runtime.error = Some(format!(
-                        "Timed out waiting for port {port}. Make sure the start command uses {{port}} or the PORT env var."
+                        "Timed out waiting for port {port}. The dev server did not start listening — check the site logs, or cancel the start."
                     ));
                     runtime.child.take();
                     if let Some(pid) = runtime.pid.take() {
