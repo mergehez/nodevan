@@ -125,7 +125,10 @@ fn response_for(query: &[u8]) -> Option<Vec<u8>> {
 
     let is_test = name == "test" || name.ends_with(".test");
     let wants_a = qtype == 1 && is_test && qclass == 1 && !name.is_empty();
-    let wants_aaaa = qtype == 28 && is_test && qclass == 1 && !name.is_empty();
+    // AAAA is intentionally not answered: .test HMR relies on Chrome using the
+    // IPv4 loopback so Caddy can own 127.0.0.1:<hmr> and leave ::1 to the dev
+    // server's wildcard listener.
+    let wants_aaaa = false;
 
     let mut response = Vec::with_capacity(question_end + 32);
     response.extend_from_slice(&query[0..2]); // transaction id
@@ -137,24 +140,19 @@ fn response_for(query: &[u8]) -> Option<Vec<u8>> {
     let response_flags: u16 = 0x8180 | rcode; // QR, RD, RA
     response.extend_from_slice(&response_flags.to_be_bytes());
     response.extend_from_slice(&1u16.to_be_bytes()); // qdcount
-    let answer_count = u16::from(wants_a || wants_aaaa);
+    let answer_count = u16::from(wants_a);
     response.extend_from_slice(&answer_count.to_be_bytes());
     response.extend_from_slice(&0u16.to_be_bytes()); // nscount
     response.extend_from_slice(&0u16.to_be_bytes()); // arcount
     response.extend_from_slice(&query[12..question_end]);
 
-    if wants_a || wants_aaaa {
+    if wants_a {
         response.extend_from_slice(&[0xC0, 0x0C]); // pointer to the question name
         response.extend_from_slice(&qtype.to_be_bytes());
         response.extend_from_slice(&1u16.to_be_bytes()); // class IN
         response.extend_from_slice(&5u32.to_be_bytes()); // ttl
-        if wants_a {
-            response.extend_from_slice(&4u16.to_be_bytes());
-            response.extend_from_slice(&[127, 0, 0, 1]);
-        } else {
-            response.extend_from_slice(&16u16.to_be_bytes());
-            response.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
-        }
+        response.extend_from_slice(&4u16.to_be_bytes());
+        response.extend_from_slice(&[127, 0, 0, 1]);
     }
 
     Some(response)
@@ -188,10 +186,10 @@ mod tests {
     }
 
     #[test]
-    fn answers_aaaa_records_with_loopback() {
+    fn skips_aaaa_records_for_ipv4_loopback() {
         let response = response_for(&query("api.test", 28)).unwrap();
-        assert_eq!(answer_count(&response), 1);
-        assert_eq!(response.last().copied(), Some(1));
+        assert_eq!(answer_count(&response), 0);
+        assert_eq!(response[3] & 0x0F, 0);
     }
 
     #[test]

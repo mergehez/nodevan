@@ -156,8 +156,12 @@ to the HMR server — so the browser's `wss://<domain>:<port>` connection is
 accepted. HMR works on `.test` domains without editing `vite.config.ts`.
 
 Only one site at a time can own a fixed HMR port, so sites are started
-oldest-first and the same site keeps it across launches. Exposed (LAN and tunnel)
-URLs don't get HMR; use `.test` on the Mac for live reload.
+oldest-first and the same site keeps it across launches.
+
+Phones get HMR too: when a site is exposed, Nodevan also bridges the HMR port on
+the LAN address (`https://<lan-ip>:<hmr-port>`). The websocket only succeeds once
+the phone trusts Nodevan's CA, so install it from the QR in the share dialog.
+Tunnel URLs still have no HMR (Cloudflare routes only 443).
 
 ### Testing on your phone (LAN)
 
@@ -174,12 +178,13 @@ restarts until you turn it off.
 Because the listener is HTTPS, the page is a **secure context**, so
 `crypto.randomUUID`, service workers and similar APIs work. The certificate is
 signed by Nodevan's local CA, so the browser shows a warning. Installing the CA
-is optional: either tap **Advanced → Proceed**, or use **Save CA for phone
-(optional)** in the share dialog, transfer `nodevan-ca.crt` to the device, then
-install it under *Settings → Security → Encryption & credentials → Install a
-certificate → CA certificate* (iOS: install the profile, then enable it under
-*General → About → Certificate Trust Settings*). The page is a secure context
-either way.
+is optional: either tap **Advanced → Proceed**, or scan the **HTTPS certificate**
+QR in the share dialog, which downloads `nodevan-ca.crt` over the LAN from a
+tiny HTTP endpoint (port `expose_port + 1`, serving only that file). Install it
+under *Settings → Security → Encryption & credentials → Install a certificate →
+CA certificate* (iOS: install the profile, then enable it under *General → About
+→ Certificate Trust Settings*). With the CA installed the page is warning-free
+and phone hot reload works.
 
 ### Public tunnels (cloudflared)
 

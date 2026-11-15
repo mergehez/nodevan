@@ -56,8 +56,10 @@ npm run tauri build -- --debug --bundles app   # packaging check
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
 - HMR: `sites.rs` detects the extra listening port in the site's process group
   and `build_caddyfile` adds an HTTPS listener on `https://<domain>:<hmr>` bound
-  to loopback, proxying to the LAN IP. Sites auto-start oldest-first so a fixed
-  HMR port is claimed deterministically.
+  to 127.0.0.1 and, for the exposed site, on `https://<lan-ip>:<hmr>` bound to the
+  LAN IP. Both proxy to `[::1]:<hmr>` (the dev server's wildcard). Because the
+  dev server keeps ::1, DNS intentionally answers A only (no AAAA) so browsers
+  use 127.0.0.1 for `.test`. Sites auto-start oldest-first for a stable port.
 - One site at a time may set `exposed`; the Caddyfile then adds an HTTPS listener
   on `settings.exposePort` (site address = LAN IP, `tls internal`) without the
   loopback guard. Keep that guard on the `.test` virtual hosts. Exposing requires
@@ -90,5 +92,7 @@ npm run tauri build -- --debug --bundles app   # packaging check
   the app bundle, `$PATH`, or DBngin's `/Users/Shared/DBngin/mysql/*/bin`.
   `settings.mysqlDataDir` may point at DBngin's data folder; never initialize a
   custom data folder that already has data, and never run two servers on it.
+- `ca_server.rs` serves only `nodevan-ca.crt` over HTTP on `expose_port + 1` so
+  phones can install the CA by scanning a QR; never serve anything else.
 - `/etc/resolver/test` and CA trust operations require administrator access and
   must go through `support::run_admin`.

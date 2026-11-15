@@ -378,7 +378,7 @@ pub fn build_caddyfile(
                 continue;
             }
             out.push_str(&format!(
-                "\nhttps://{}:{} {{\n\tbind 127.0.0.1 ::1\n\ttls internal\n\treverse_proxy {ip}:{hmr}\n}}\n",
+                "\nhttps://{}:{} {{\n\tbind 127.0.0.1\n\ttls internal\n\treverse_proxy [::1]:{hmr}\n}}\n",
                 site.domain, hmr
             ));
         }
@@ -388,9 +388,19 @@ pub fn build_caddyfile(
     // page is a secure context, and no loopback guard. Only one site at a time.
     if let (Some(site), Some(ip)) = (sites.iter().find(|site| site.exposed), lan_ip) {
         out.push_str(&format!(
-            "\nhttps://{ip}:{} {{\n\ttls internal\n\treverse_proxy 127.0.0.1:{}\n}}\n",
+            "\nhttps://{ip}:{} {{\n\tbind {ip}\n\ttls internal\n\treverse_proxy 127.0.0.1:{}\n}}\n",
             settings.expose_port, site.port
         ));
+        // The phone's HMR client dials <page-host>:<hmr-port>, so bridge the
+        // HMR server on the LAN address too. With the Nodevan CA installed the
+        // websocket handshake is trusted.
+        if let Some(hmr) = hmr_ports.get(&site.id).copied() {
+            if hmr != site.port {
+                out.push_str(&format!(
+                    "\nhttps://{ip}:{hmr} {{\n\tbind {ip}\n\ttls internal\n\treverse_proxy [::1]:{hmr}\n}}\n"
+                ));
+            }
+        }
     }
     out
 }
@@ -1073,8 +1083,8 @@ mod tests {
             &ports,
         );
         assert!(file.contains("https://api.test:24678 {"));
-        assert!(file.contains("bind 127.0.0.1 ::1"));
-        assert!(file.contains("reverse_proxy 192.168.1.42:24678"));
+        assert!(file.contains("bind 127.0.0.1"));
+        assert!(file.contains("reverse_proxy [::1]:24678"));
     }
 
     #[test]
@@ -1104,6 +1114,7 @@ mod tests {
             .nth(1)
             .expect("expose listener");
         assert!(block.contains("tls internal"));
+        assert!(block.contains("bind 192.168.1.42"));
         assert!(block.contains("reverse_proxy 127.0.0.1:4101"));
         assert!(!block.contains("@not_local"));
     }
