@@ -34,5 +34,4 @@ func render(_ source: String, _ destination: String) throws {
 }
 
 try render("scripts/tray-nodevan-template.svg", "src-tauri/icons/nodevan-tray-template.png")
-try render("scripts/tray-nodevan-active.svg", "src-tauri/icons/nodevan-tray-active.png")
 print("wrote tray icons at \(Int(canvasSize.width))x\(Int(canvasSize.height)) with \(Int(padding.width))px/\(Int(padding.height))px padding")

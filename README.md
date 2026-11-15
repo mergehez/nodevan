@@ -55,8 +55,7 @@ menu bar icon → 550×800 popover → Tauri IPC → Rust core
 | Warnings / plain HTTP | Signal amber `#F59E0B` |
 
 The app icon is a purple squircle with the hand-drawn `nv` mark in lavender; the
-tray uses a white template when idle and a light purple `#9C82E8` mark when
-anything is running.
+tray uses a template image so macOS picks the menu-bar color.
 
 ## Getting started
 

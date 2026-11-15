@@ -205,18 +205,6 @@ impl AppState {
 
     pub fn emit(&self) {
         let view = self.view();
-        let active = view.sites.iter().any(|site| {
-            matches!(
-                site.status,
-                crate::sites::SiteStatus::Running | crate::sites::SiteStatus::Starting
-            )
-        }) || view.services.iter().any(|service| {
-            matches!(
-                service.status,
-                ServiceStatus::Running | ServiceStatus::Starting
-            )
-        });
-        crate::tray::set_active(&self.app, active);
         let _ = self.app.emit("state-changed", view);
     }
 

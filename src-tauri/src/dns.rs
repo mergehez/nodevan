@@ -124,11 +124,10 @@ fn response_for(query: &[u8]) -> Option<Vec<u8>> {
     let name = labels.join(".");
 
     let is_test = name == "test" || name.ends_with(".test");
+    // AAAA is intentionally not answered: .test HMR relies on browsers using
+    // the IPv4 loopback, so Caddy can own 127.0.0.1:<hmr> and leave ::1 to the
+    // dev server's wildcard listener.
     let wants_a = qtype == 1 && is_test && qclass == 1 && !name.is_empty();
-    // AAAA is intentionally not answered: .test HMR relies on Chrome using the
-    // IPv4 loopback so Caddy can own 127.0.0.1:<hmr> and leave ::1 to the dev
-    // server's wildcard listener.
-    let wants_aaaa = false;
 
     let mut response = Vec::with_capacity(question_end + 32);
     response.extend_from_slice(&query[0..2]); // transaction id

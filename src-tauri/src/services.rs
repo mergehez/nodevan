@@ -369,7 +369,7 @@ pub fn build_caddyfile(
     // Vite's HMR server listens on its own port. Bridge it through the site's
     // own HTTPS origin (same host, extra port) so secure-context pages can
     // connect without touching the project's vite.config.
-    if let Some(ip) = lan_ip {
+    if lan_ip.is_some() {
         for site in sites {
             let Some(hmr) = hmr_ports.get(&site.id).copied() else {
                 continue;

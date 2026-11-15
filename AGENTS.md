@@ -78,8 +78,8 @@ npm run tauri build -- --debug --bundles app   # packaging check
 - Brand colors: purple `#554293` with lavender `#DCD9EE` lettering for the mark,
   amber `#D88300` for primary actions, muted teal `#5FA8A0` for running states,
   slate blue `#7C9CC7` for TLS/proxy. App/tray art lives in `src-tauri/icons/`;
-  regenerate tray icons with `scripts/make-tray-icons.sh`. The active tray icon
-  uses light purple `#9C82E8`.
+  regenerate the tray icon with `scripts/make-tray-icons.sh`. The tray is a
+  template image, so macOS controls its color — no active variant.
 
 ## Gotchas
 

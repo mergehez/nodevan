@@ -31,7 +31,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     )?;
 
     TrayIconBuilder::with_id("nodevan")
-        .icon(tray_image(false))
+        .icon(tray_image())
         .icon_as_template(true)
         .tooltip("Nodevan")
         .menu(&menu)
@@ -203,20 +203,8 @@ fn position_under_tray(window: &WebviewWindow, rect: Rect, click_x: f64, click_y
     let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
 }
 
-/// A 44×44 template image: a terminal chevron with an underscore.
-fn tray_image(active: bool) -> Image<'static> {
-    let bytes = if active {
-        include_bytes!("../icons/nodevan-tray-active.png").as_slice()
-    } else {
-        include_bytes!("../icons/nodevan-tray-template.png").as_slice()
-    };
+/// Template image: macOS decides the menu-bar color.
+fn tray_image() -> Image<'static> {
+    let bytes = include_bytes!("../icons/nodevan-tray-template.png").as_slice();
     Image::from_bytes(bytes).expect("embedded tray icon")
-}
-
-/// Swaps the menu-bar icon between the template (idle) and colored (active)
-/// variants without rebuilding the tray.
-pub fn set_active(app: &AppHandle, active: bool) {
-    if let Some(tray) = app.tray_by_id("nodevan") {
-        let _ = tray.set_icon_with_as_template(Some(tray_image(active)), !active);
-    }
 }
