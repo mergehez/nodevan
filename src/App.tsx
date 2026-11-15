@@ -36,6 +36,11 @@ const appWindow = (() => {
 
 export default function App() {
   const nodevan = useNodevan();
+  // Modals and dialogs can use more room in the regular window than in the
+  // 550px menu-bar popover.
+  useEffect(() => {
+    document.documentElement.dataset.window = appWindow ? "app" : "popover";
+  }, []);
   const {
     state,
     addOpen,

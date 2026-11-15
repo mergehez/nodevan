@@ -9,7 +9,7 @@
   Local Node.js Development Environment
 ```
 
-A compact macOS menu-bar dev suite for Node.js, inspired by Laravel Herd. Nodevan gives local projects `.test` domains with HTTPS, runs Caddy / Mailpit / MySQL, supervises dev servers, and streams their logs — all from a 550×800 popover plus a matching resizable app window.
+A compact macOS menu-bar dev suite for Node.js, inspired by Laravel Herd. Nodevan gives local projects `.test` domains with HTTPS, runs Caddy / Mailpit / MySQL, supervises dev servers, and streams their logs — all from a 550×800 popover plus a roomier 760×840 app window.
 
 > Migrating from the working title? On first launch Nodevan renames
 > `~/Library/Application Support/NodeHerd` to `.../Nodevan`, preserving settings,

@@ -30,6 +30,11 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* The regular app window gets roomier dialogs than the compact popover. */
+:root[data-window="app"] [role="dialog"] {
+  max-width: min(640px, calc(100vw - 40px));
+}
+
 html,
 body,
 #root {

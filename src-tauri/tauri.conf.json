@@ -38,9 +38,9 @@
       {
         "label": "app",
         "title": "Nodevan",
-        "width": 550,
-        "height": 800,
-        "minWidth": 480,
+        "width": 760,
+        "height": 840,
+        "minWidth": 520,
         "minHeight": 640,
         "resizable": true,
         "fullscreen": false,
