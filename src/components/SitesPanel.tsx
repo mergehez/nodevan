@@ -1,9 +1,9 @@
 import { useState } from "react";
 import {
   Code2,
-  Copy,
   ExternalLink,
   FolderPlus,
+  Info,
   MoreHorizontal,
   Pencil,
   Play,
@@ -214,8 +214,8 @@ export function SitesPanel({
   onEdit,
   onOpenEditor,
   onExpose,
+  onShowExpose,
   onToggleExpose,
-  onNotice,
   onStart,
   onStop,
   onRemove,
@@ -230,8 +230,8 @@ export function SitesPanel({
   onEdit: (site: Site) => void;
   onOpenEditor: (site: Site) => void;
   onExpose: (site: Site) => void;
+  onShowExpose: (site: Site) => void;
   onToggleExpose: (site: Site, exposed: boolean) => void;
-  onNotice: (message: string) => void;
   onStart: (site: Site) => void;
   onStop: (site: Site) => void;
   onRemove: (site: Site) => void;
@@ -356,18 +356,14 @@ export function SitesPanel({
             <div className="my-1 h-px bg-white/[0.06]" />
             {menu.site.exposed ? (
               <>
-                {menu.site.exposeUrl ? (
-                  <MenuItem
-                    icon={<Copy className="size-3 text-cyan-300/80" />}
-                    label="Copy LAN URL"
-                    onClick={() => {
-                      const url = menu.site.exposeUrl ?? "";
-                      closeMenu();
-                      void navigator.clipboard.writeText(url);
-                      onNotice("Phone URL copied.");
-                    }}
-                  />
-                ) : null}
+                <MenuItem
+                  icon={<Info className="size-3 text-cyan-300/80" />}
+                  label="Expose info…"
+                  onClick={() => {
+                    closeMenu();
+                    onShowExpose(menu.site);
+                  }}
+                />
                 <MenuItem
                   icon={<WifiOff className="size-3 text-zinc-500" />}
                   label="Stop exposing"
@@ -381,7 +377,7 @@ export function SitesPanel({
               menu.site.status === "running" ? (
                 <MenuItem
                   icon={<Smartphone className="size-3 text-cyan-300/80" />}
-                  label="Expose to devices in LAN"
+                  label="Share with other devices…"
                   onClick={() => {
                     closeMenu();
                     onExpose(menu.site);

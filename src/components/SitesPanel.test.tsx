@@ -25,7 +25,15 @@ function site(overrides: Partial<Site> = {}): Site {
   };
 }
 
-function renderPanel(target: Site, handlers: { onStart?: () => void; onStop?: () => void } = {}) {
+function renderPanel(
+  target: Site,
+  handlers: {
+    onStart?: () => void;
+    onStop?: () => void;
+    onExpose?: () => void;
+    onShowExpose?: () => void;
+  } = {},
+) {
   return render(
     <SitesPanel
       sites={[target]}
@@ -37,9 +45,9 @@ function renderPanel(target: Site, handlers: { onStart?: () => void; onStop?: ()
       onLogs={() => {}}
       onEdit={() => {}}
       onOpenEditor={() => {}}
-      onExpose={() => {}}
+      onExpose={handlers.onExpose ?? (() => {})}
+      onShowExpose={handlers.onShowExpose ?? (() => {})}
       onToggleExpose={() => {}}
-      onNotice={() => {}}
       onStart={handlers.onStart ?? (() => {})}
       onStop={handlers.onStop ?? (() => {})}
       onRemove={() => {}}
@@ -69,5 +77,37 @@ describe("SitesPanel start button", () => {
 
     expect(screen.getByRole("button", { name: "Start store-api.test" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+});
+
+describe("SitesPanel share menu", () => {
+  it("offers sharing for a running, unexposed site", () => {
+    const onExpose = vi.fn();
+    renderPanel(site({ status: "running", pid: 12 }), { onExpose });
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for store-api.test" }));
+    const item = screen.getByRole("menuitem", { name: /share with other devices/i });
+    fireEvent.click(item);
+
+    expect(onExpose).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the info dialog instead of copying a URL when exposed", () => {
+    const onShowExpose = vi.fn();
+    renderPanel(
+      site({
+        status: "running",
+        pid: 12,
+        exposed: true,
+        exposeUrl: "https://192.168.1.42:8090",
+      }),
+      { onShowExpose },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for store-api.test" }));
+    expect(screen.queryByRole("menuitem", { name: /copy lan url/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /expose info/i }));
+    expect(onShowExpose).toHaveBeenCalledTimes(1);
   });
 });

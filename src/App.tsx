@@ -241,6 +241,10 @@ export default function App() {
     }
   };
 
+  const showExposeInfo = (site: Site) => {
+    setExposeTarget(state.sites.find((item) => item.id === site.id) ?? site);
+  };
+
   const openInEditor = (site: Site) => {
     void api
       .openInEditor(site.id)
@@ -315,8 +319,8 @@ export default function App() {
               onEdit={setEditTarget}
               onOpenEditor={openInEditor}
               onExpose={(site) => void exposeToLan(site)}
+              onShowExpose={showExposeInfo}
               onToggleExpose={(site, exposed) => void toggleExpose(site, exposed)}
-              onNotice={(message) => notify("info", message)}
               onStart={(site) => void startSite(site)}
               onStop={stopSite}
               onRemove={setRemoveTarget}
