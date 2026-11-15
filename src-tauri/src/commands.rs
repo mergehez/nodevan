@@ -287,6 +287,16 @@ pub fn show_window(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn show_app_window(app: AppHandle) {
+    crate::tray::show_app_window(&app);
+}
+
+#[tauri::command]
+pub fn hide_app_window(app: AppHandle) {
+    crate::tray::hide_app_window(&app);
+}
+
+#[tauri::command]
 pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }

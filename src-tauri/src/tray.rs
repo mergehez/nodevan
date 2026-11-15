@@ -93,9 +93,19 @@ pub fn show_app_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window("app") else {
         return;
     };
+    // Opening the regular window claims a Dock icon and a Cmd+Tab slot.
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+}
+
+/// Hides the regular window and gives up the Dock icon, keeping the menu bar.
+pub fn hide_app_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("app") {
+        let _ = window.hide();
+    }
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }
 
 fn tray_anchor(app: &AppHandle) -> Option<(Rect, f64, f64)> {

@@ -24,10 +24,6 @@ pub fn run() {
             let state =
                 AppState::load(app.handle().clone()).map_err(|err| std::io::Error::other(err))?;
             app.manage(state);
-            // Menu-bar app: never claim a Dock icon or a Cmd+Tab slot, even
-            // while the regular app window is open.
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             tray::setup(app.handle())?;
             commands::bootstrap(app.handle().clone());
 
@@ -72,6 +68,13 @@ pub fn run() {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
+                // Closing the regular window drops the Dock icon but keeps the
+                // app alive in the menu bar.
+                if window.label() == "app" {
+                    let _ = window
+                        .app_handle()
+                        .set_activation_policy(tauri::ActivationPolicy::Accessory);
+                }
             }
             _ => {}
         })
@@ -101,6 +104,8 @@ pub fn run() {
             commands::clear_logs,
             commands::hide_window,
             commands::show_window,
+            commands::show_app_window,
+            commands::hide_app_window,
             commands::quit_app,
             commands::install_dns_resolver,
             commands::remove_dns_resolver,

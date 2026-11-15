@@ -1,4 +1,4 @@
-import { Settings, Terminal } from "lucide-react";
+import { AppWindow, Settings, Terminal } from "lucide-react";
 import { VMark } from "./VMark";
 import { IconButton } from "./primitives";
 import { cn } from "../lib/format";
@@ -8,12 +8,14 @@ export function Header({
   totalSites,
   drawerOpen,
   onToggleDrawer,
+  onOpenWindow,
   onSettings,
 }: {
   runningSites: number;
   totalSites: number;
   drawerOpen: boolean;
   onToggleDrawer: () => void;
+  onOpenWindow: () => void;
   onSettings: () => void;
 }) {
   return (
@@ -60,6 +62,9 @@ export function Header({
       </span>
 
       <div className="flex items-center gap-0.5">
+        <IconButton label="Open window" onClick={onOpenWindow}>
+          <AppWindow className="size-3.5" />
+        </IconButton>
         <IconButton
           label={drawerOpen ? "Hide logs" : "Show logs"}
           onClick={onToggleDrawer}

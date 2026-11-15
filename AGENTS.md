@@ -39,9 +39,12 @@ npm run tauri build -- --debug --bundles app   # packaging check
   regular 550×800 resizable window opened from Finder/Dock.
 - If you add a native picker, wrap it with `api.setSuppressHide(true/false)` so
   the popover does not disappear.
-- `RunEvent::Ready`/`RunEvent::Reopen` open the `app` window, so launching or
-  re-activating Nodevan from Finder/Dock does something visible.
-- `LSUIElement` lives in `src-tauri/Info.plist`; do not add a Dock icon.
+- `RunEvent::Ready`/`RunEvent::Reopen` open the `app` window; showing it switches
+  the activation policy to Regular (Dock icon + Cmd+Tab), while closing or
+  hiding it returns to Accessory. The menu-bar popover has an "Open window"
+  button for the same action.
+- `LSUIElement` lives in `src-tauri/Info.plist`; do not add a Dock icon there —
+  the Dock presence is driven at runtime by the activation policy.
 - Rust command arguments are camelCase on the JS side (`invoke(cmd, { siteId })`).
 - Cross-boundary shapes are serialized camelCase. Keep `src/types.ts` and the
   Rust `Serialize` structs in sync.

@@ -80,7 +80,7 @@ export default function App() {
       } else if (drawerOpen) {
         setDrawerOpen(false);
       } else if (appWindow) {
-        void getCurrentWindow().hide();
+        void api.hideAppWindow();
       } else {
         void api.hideWindow();
       }
@@ -282,6 +282,7 @@ export default function App() {
             totalSites={state.sites.length}
             drawerOpen={drawerOpen}
             onToggleDrawer={() => setDrawerOpen(!drawerOpen)}
+            onOpenWindow={() => void api.openWindow()}
             onSettings={() => setSettingsOpen(true)}
           />
 

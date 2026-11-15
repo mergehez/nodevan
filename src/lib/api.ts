@@ -48,6 +48,8 @@ export const api = {
     invoke<void>("clear_logs", { sourceType, sourceId }),
 
   hideWindow: () => invoke<void>("hide_window"),
+  openWindow: () => invoke<void>("show_app_window"),
+  hideAppWindow: () => invoke<void>("hide_app_window"),
   quit: () => invoke<void>("quit_app"),
   setSuppressHide: (suppress: boolean) =>
     invoke<void>("set_suppress_hide", { suppress }),
