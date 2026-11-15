@@ -18,8 +18,8 @@ export function Header({
 }) {
   return (
     <header className="flex h-[50px] shrink-0 items-center gap-2.5 border-b border-white/[0.06] px-3">
-      <div className="relative grid size-7 shrink-0 place-items-center rounded-[9px] bg-brand-400 ring-1 ring-inset ring-brand-300/40">
-        <VMark className="h-6 w-6 text-[#FFF7ED]" />
+      <div className="relative grid size-7 shrink-0 place-items-center rounded-[9px] bg-[#554293] ring-1 ring-inset ring-white/15">
+        <VMark className="h-5 w-6 text-[#DCD9EE]" />
         <span
           className={cn(
             "absolute -bottom-0.5 -right-0.5 size-2 rounded-full border-2 border-[#0F172A]",

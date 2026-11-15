@@ -15,8 +15,12 @@ func render(_ source: String, _ destination: String) throws {
     NSColor.clear.setFill()
     NSRect(origin: .zero, size: canvasSize).fill()
     NSGraphicsContext.current?.imageInterpolation = .high
-    image.draw(in: NSRect(x: padding.width, y: padding.height,
-                          width: sizes.width, height: sizes.height),
+    // Keep the artwork's aspect ratio inside the menu-bar box.
+    let scale = min(sizes.width / image.size.width, sizes.height / image.size.height)
+    let fit = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+    image.draw(in: NSRect(x: padding.width + (sizes.width - fit.width) / 2,
+                          y: padding.height + (sizes.height - fit.height) / 2,
+                          width: fit.width, height: fit.height),
                from: NSRect(origin: .zero, size: image.size),
                operation: .sourceOver,
                fraction: 1.0)
@@ -29,6 +33,6 @@ func render(_ source: String, _ destination: String) throws {
     try png.write(to: URL(fileURLWithPath: destination))
 }
 
-try render("scripts/tray-v-clean-template.svg", "src-tauri/icons/nodevan-tray-template.png")
-try render("scripts/tray-v-clean-active.svg", "src-tauri/icons/nodevan-tray-active.png")
+try render("scripts/tray-nodevan-template.svg", "src-tauri/icons/nodevan-tray-template.png")
+try render("scripts/tray-nodevan-active.svg", "src-tauri/icons/nodevan-tray-active.png")
 print("wrote tray icons at \(Int(canvasSize.width))x\(Int(canvasSize.height)) with \(Int(padding.width))px/\(Int(padding.height))px padding")

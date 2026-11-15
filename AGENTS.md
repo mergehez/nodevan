@@ -75,10 +75,11 @@ npm run tauri build -- --debug --bundles app   # packaging check
   `/tmp/nodevan-<uid>.sock` (0600). Keep the JSON-line request/response
   methods and the CLI command names in sync. Agents rely on `--json` output
   being stable.
-- Brand colors: amber `#D88300` for primary/brand, muted teal `#5FA8A0` for
-  running states, slate blue `#7C9CC7` for TLS/proxy. App/tray art lives in
-  `src-tauri/icons/`; regenerate tray icons with `scripts/make-tray-icons.sh`.
-  The active tray icon uses the lighter amber `#EEA033`.
+- Brand colors: purple `#554293` with lavender `#DCD9EE` lettering for the mark,
+  amber `#D88300` for primary actions, muted teal `#5FA8A0` for running states,
+  slate blue `#7C9CC7` for TLS/proxy. App/tray art lives in `src-tauri/icons/`;
+  regenerate tray icons with `scripts/make-tray-icons.sh`. The active tray icon
+  uses light purple `#9C82E8`.
 
 ## Gotchas
 

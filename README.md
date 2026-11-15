@@ -47,14 +47,16 @@ menu bar icon → 550×800 popover → Tauri IPC → Rust core
 
 | Role | Color |
 | --- | --- |
-| Brand / primary actions | Amber `#D88300` |
+| Brand | Purple `#554293` (mark `#DCD9EE`) |
+| Primary actions | Amber `#D88300` |
 | Running / success | Muted teal `#5FA8A0` |
 | TLS / proxy | Slate blue `#7C9CC7` |
 | Base | Slate ink `#0F172A` |
 | Warnings / plain HTTP | Signal amber `#F59E0B` |
 
-The app icon is an amber squircle with a cream looping V and arrow; the tray
-uses a white template when idle and a light amber V when anything is running.
+The app icon is a purple squircle with the hand-drawn `nv` mark in lavender; the
+tray uses a white template when idle and a light purple `#9C82E8` mark when
+anything is running.
 
 ## Getting started
 

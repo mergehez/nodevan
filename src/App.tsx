@@ -126,7 +126,7 @@ export default function App() {
     return (
       <div className="grid h-full w-full place-items-center bg-[#0F172A] p-1 text-center">
         <div>
-          <VMark className="mx-auto h-7 w-7 text-[#FFF7ED]" />
+          <VMark className="mx-auto h-5 w-8 text-[#DCD9EE]" />
           <p className="mt-2 text-[12px] font-medium text-zinc-200">
             Nodevan could not start
           </p>
@@ -150,7 +150,7 @@ export default function App() {
       <div className="grid h-full w-full place-items-center bg-transparent">
         <div className="flex flex-col items-center gap-2">
           <div className="grid size-9 place-items-center rounded-xl bg-brand-400/10 ring-1 ring-inset ring-brand-400/20">
-            <VMark className="h-6 w-6 text-[#FFF7ED]" />
+            <VMark className="h-4 w-6 text-[#DCD9EE]" />
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
             <Spinner className="size-3" />
