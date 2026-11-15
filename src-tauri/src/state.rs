@@ -32,6 +32,7 @@ pub struct Inner {
     pub onboarding: Onboarding,
     pub dns: DnsRuntime,
     pub tunnel: Option<crate::tunnel::TunnelRuntime>,
+    pub ca_port: Option<u16>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -66,6 +67,7 @@ pub struct AppView {
     /// Resolved editor name for "Open in …" actions.
     pub editor_label: Option<String>,
     pub tunnel: Option<crate::tunnel::TunnelView>,
+    pub ca_url: Option<String>,
 }
 
 impl AppState {
@@ -112,6 +114,7 @@ impl AppState {
                 binaries: Binaries::default(),
                 onboarding: Onboarding::default(),
                 tunnel: None,
+                ca_port: None,
                 dns: DnsRuntime {
                     port: dns_port,
                     ..DnsRuntime::default()
@@ -186,6 +189,10 @@ impl AppState {
                 .as_ref()
                 .map(|editor| editor.label.clone()),
             tunnel: inner.tunnel.as_ref().map(|tunnel| tunnel.view()),
+            ca_url: inner
+                .ca_port
+                .zip(support::lan_ip())
+                .map(|(port, ip)| format!("http://{ip}:{port}{}", crate::ca_server::CA_PATH)),
             dns: DnsView {
                 port: inner.dns.port,
                 running: inner.dns.running,

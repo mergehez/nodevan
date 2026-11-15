@@ -74,6 +74,7 @@ export interface AppState {
   version: string;
   editorLabel: string | null;
   tunnel: TunnelState | null;
+  caUrl: string | null;
 }
 
 export interface TunnelState {

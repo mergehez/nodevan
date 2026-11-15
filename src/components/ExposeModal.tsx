@@ -52,6 +52,7 @@ function UrlRow({
 export function ExposeModal({
   site,
   tunnel,
+  caUrl,
   onClose,
   onToggleLan,
   onStartTunnel,
@@ -59,6 +60,7 @@ export function ExposeModal({
 }: {
   site: Site;
   tunnel: TunnelState | null;
+  caUrl: string | null;
   onClose: () => void;
   onToggleLan: (exposed: boolean) => void;
   onStartTunnel: () => void;
@@ -130,14 +132,6 @@ export function ExposeModal({
                   onCopy={() => void copy("lan", lanUrl)}
                 />
                 <Button
-                  onClick={() => void saveCa()}
-                  variant="secondary"
-                  className="h-6 w-full text-[9.5px]"
-                >
-                  <ShieldCheck className="size-2.5" />
-                  Save CA for phone (optional)
-                </Button>
-                <Button
                   onClick={() => onToggleLan(false)}
                   variant="ghost"
                   className="h-6 w-full text-[9.5px]"
@@ -145,15 +139,6 @@ export function ExposeModal({
                   <WifiOff className="size-2.5" />
                   Stop sharing on LAN
                 </Button>
-                {caStatus ? (
-                  <p className="rounded-lg border border-white/[0.07] bg-black/25 px-2 py-1.5 text-[9px] leading-relaxed text-zinc-400">
-                    {caStatus}
-                  </p>
-                ) : null}
-                <p className="text-[9px] leading-relaxed text-zinc-500">
-                  HTTPS uses the Nodevan CA. Installing it is optional — without it, tap
-                  "Advanced → Proceed" past the browser warning.
-                </p>
               </>
             ) : site.exposed ? (
               <p className="rounded-lg border border-amber-300/20 bg-amber-400/[0.07] px-2 py-1.5 text-[9.5px] leading-relaxed text-amber-100/90">
@@ -171,6 +156,53 @@ export function ExposeModal({
             )}
           </div>
         </section>
+
+        {caUrl ? (
+          <section className="rounded-xl border border-white/[0.07] bg-white/[0.018] p-2.5">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="size-3.5 text-amber-200/80" />
+              <p className="flex-1 text-[11px] font-medium text-zinc-200">
+                HTTPS certificate
+              </p>
+              <span className="text-[9px] text-zinc-500">optional</span>
+            </div>
+            <div className="mt-2 flex items-center gap-2.5">
+              <div className="shrink-0 rounded-lg bg-white p-1.5">
+                <QRCodeSVG
+                  value={caUrl}
+                  size={84}
+                  marginSize={0}
+                  bgColor="#ffffff"
+                  fgColor="#0B1220"
+                  aria-label="CA certificate QR code"
+                  title="Nodevan CA certificate"
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-[9.5px] leading-relaxed text-zinc-400">
+                  Scan on your phone to install the CA. Needed to hide the HTTPS warning
+                  and for hot reload.
+                </p>
+                <span className="block truncate font-mono text-[9px] text-zinc-500">
+                  {caUrl}
+                </span>
+                <Button
+                  onClick={() => void saveCa()}
+                  variant="ghost"
+                  className="h-6 px-1.5 text-[9px]"
+                >
+                  <ShieldCheck className="size-2.5" />
+                  Save file instead
+                </Button>
+                {caStatus ? (
+                  <p className="rounded-lg border border-white/[0.07] bg-black/25 px-2 py-1 text-[9px] leading-relaxed text-zinc-400">
+                    {caStatus}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         <section className="rounded-xl border border-white/[0.07] bg-white/[0.018] p-2.5">
           <div className="flex items-center gap-2">

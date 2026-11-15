@@ -1,3 +1,4 @@
+mod ca_server;
 mod commands;
 mod control;
 mod dns;

@@ -342,6 +342,7 @@ pub async fn restart_dns(state: State<'_, AppState>) -> Result<AppView, String> 
 pub fn bootstrap(app: AppHandle) {
     let state = app.state::<AppState>().inner().clone();
     crate::control::start(app.clone());
+    tauri::async_runtime::spawn(crate::ca_server::start(state.clone()));
     if let Err(err) = dns::start(&state) {
         state.notice("warn", err);
     }

@@ -40,6 +40,7 @@ function renderModal(overrides: { site?: Partial<Site>; tunnel?: TunnelState | n
     <ExposeModal
       site={site(overrides.site)}
       tunnel={overrides.tunnel ?? null}
+      caUrl="http://192.168.1.42:8091/nodevan-ca.crt"
       onClose={() => {}}
       onToggleLan={() => {}}
       onStartTunnel={() => {}}
@@ -56,7 +57,8 @@ describe("ExposeModal", () => {
 
     expect(screen.getByText("https://192.168.1.42:8090")).toBeTruthy();
     expect(screen.getByText(/store-api\.test · port 4100/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /save ca for phone \(optional\)/i })).toBeTruthy();
+    expect(screen.getByText("http://192.168.1.42:8091/nodevan-ca.crt")).toBeTruthy();
+    expect(container.querySelector("svg[aria-label*='CA certificate QR code']")).toBeTruthy();
     expect(container.querySelector("svg[aria-label*='on your network QR code']")).toBeTruthy();
   });
 

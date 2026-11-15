@@ -398,6 +398,7 @@ export default function App() {
               ? state.tunnel
               : null
           }
+          caUrl={state.caUrl}
           onClose={() => setExposeTarget(null)}
           onToggleLan={(exposed) => void toggleExpose(exposeTarget, exposed)}
           onStartTunnel={() => void startTunnel(exposeTarget)}
