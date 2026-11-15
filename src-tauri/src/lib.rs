@@ -27,6 +27,12 @@ pub fn run() {
             tray::setup(app.handle())?;
             commands::bootstrap(app.handle().clone());
 
+            // The compact UI is designed for the popover; scale it up a little
+            // in the regular window so the small type stays readable.
+            if let Some(window) = app.get_webview_window("app") {
+                let _ = window.set_zoom(1.25);
+            }
+
             if let Some(window) = app.get_webview_window("main") {
                 // Keep the native window and webview fully transparent so only
                 // the rounded panel paints. Without this some macOS versions

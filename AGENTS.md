@@ -37,7 +37,8 @@ npm run tauri build -- --debug --bundles app   # packaging check
 - Two windows share the same React UI: `main` is the 550×800 frameless,
   transparent, always-on-top popover that hides on focus loss; `app` is the
   regular 760×840 resizable window opened from Finder/Dock. The app window sets
-  `data-window="app"` on `<html>`, which widens dialogs (CSS in `index.css`).
+  `data-window="app"` on `<html>` (wider dialogs via `index.css`) and runs at
+  webview zoom 1.25 so the compact type stays readable.
 - If you add a native picker, wrap it with `api.setSuppressHide(true/false)` so
   the popover does not disappear.
 - `RunEvent::Ready`/`RunEvent::Reopen` open the `app` window; showing it switches
