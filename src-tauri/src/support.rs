@@ -1,5 +1,5 @@
 use std::fs;
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -490,9 +490,14 @@ pub fn is_port_free(port: u16) -> bool {
     port_problem(port, false).is_none() && !port_open(port)
 }
 
+/// Checks whether something is listening on `port`. Probes both loopback
+/// families: dev servers started with the default `localhost` host often bind
+/// IPv6 only (`[::1]`), which an IPv4-only probe would miss.
 pub fn port_open(port: u16) -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+    let probe = |host: IpAddr| {
+        TcpStream::connect_timeout(&SocketAddr::new(host, port), Duration::from_millis(250)).is_ok()
+    };
+    probe(IpAddr::V4(Ipv4Addr::LOCALHOST)) || probe(IpAddr::V6(Ipv6Addr::LOCALHOST))
 }
 
 pub fn normalize_domain(raw: &str) -> Result<String, String> {
@@ -772,6 +777,18 @@ mod tests {
         // port must be treated as taken so sites do not silently drift.
         let listener = TcpListener::bind(("0.0.0.0", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
+        assert!(!is_port_free(port));
+    }
+
+    #[test]
+    fn reports_ipv6_only_listeners_as_open() {
+        // Vite (and anything else listening on `localhost`) can bind `[::1]`
+        // only; that must count as up, otherwise the site stays "starting".
+        let Ok(listener) = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)) else {
+            return; // Host without IPv6 loopback.
+        };
+        let port = listener.local_addr().unwrap().port();
+        assert!(port_open(port));
         assert!(!is_port_free(port));
     }
 
