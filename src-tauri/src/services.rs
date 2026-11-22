@@ -350,9 +350,12 @@ pub fn build_caddyfile(
     // anything that did not come from the loopback interface.
     const LOCAL_GUARD: &str = "\t\t@not_local not remote_ip 127.0.0.1/32 ::1/128\n\t\trespond @not_local \"Nodevan: local access only\" 403\n";
 
+    // Listeners started with the default `localhost` host bind `[::1]` only
+    // (Node 17+ prefers IPv6), while others bind `127.0.0.1` or the wildcard.
+    // `localhost` makes Caddy dial both families instead of hard-coding one.
     for site in sites {
         out.push_str(&format!(
-            "\nhttps://{} {{\n\ttls internal\n\troute {{\n{}\t\treverse_proxy 127.0.0.1:{}\n\t}}\n}}\n",
+            "\nhttps://{} {{\n\ttls internal\n\troute {{\n{}\t\treverse_proxy localhost:{}\n\t}}\n}}\n",
             site.domain, LOCAL_GUARD, site.port
         ));
         let redirect = if settings.https_port == 443 {
@@ -378,7 +381,7 @@ pub fn build_caddyfile(
                 continue;
             }
             out.push_str(&format!(
-                "\nhttps://{}:{} {{\n\tbind 127.0.0.1\n\ttls internal\n\treverse_proxy [::1]:{hmr}\n}}\n",
+                "\nhttps://{}:{} {{\n\tbind 127.0.0.1\n\ttls internal\n\treverse_proxy localhost:{hmr}\n}}\n",
                 site.domain, hmr
             ));
         }
@@ -388,7 +391,7 @@ pub fn build_caddyfile(
     // page is a secure context, and no loopback guard. Only one site at a time.
     if let (Some(site), Some(ip)) = (sites.iter().find(|site| site.exposed), lan_ip) {
         out.push_str(&format!(
-            "\nhttps://{ip}:{} {{\n\tbind {ip}\n\ttls internal\n\treverse_proxy 127.0.0.1:{}\n}}\n",
+            "\nhttps://{ip}:{} {{\n\tbind {ip}\n\ttls internal\n\treverse_proxy localhost:{}\n}}\n",
             settings.expose_port, site.port
         ));
         // The phone's HMR client dials <page-host>:<hmr-port>, so bridge the
@@ -397,7 +400,7 @@ pub fn build_caddyfile(
         if let Some(hmr) = hmr_ports.get(&site.id).copied() {
             if hmr != site.port {
                 out.push_str(&format!(
-                    "\nhttps://{ip}:{hmr} {{\n\tbind {ip}\n\ttls internal\n\treverse_proxy [::1]:{hmr}\n}}\n"
+                    "\nhttps://{ip}:{hmr} {{\n\tbind {ip}\n\ttls internal\n\treverse_proxy localhost:{hmr}\n}}\n"
                 ));
             }
         }
@@ -1045,7 +1048,7 @@ mod tests {
             &hmr_ports(),
         );
         assert!(file.contains("https://api.test"));
-        assert!(file.contains("reverse_proxy 127.0.0.1:4101"));
+        assert!(file.contains("reverse_proxy localhost:4101"));
         assert!(file.contains("https://api.test:8443{uri}"));
         assert!(file.contains("storage file_system \"/tmp/caddy storage\""));
         assert!(file.contains("skip_install_trust"));
@@ -1084,7 +1087,7 @@ mod tests {
         );
         assert!(file.contains("https://api.test:24678 {"));
         assert!(file.contains("bind 127.0.0.1"));
-        assert!(file.contains("reverse_proxy [::1]:24678"));
+        assert!(file.contains("reverse_proxy localhost:24678"));
     }
 
     #[test]
@@ -1115,7 +1118,7 @@ mod tests {
             .expect("expose listener");
         assert!(block.contains("tls internal"));
         assert!(block.contains("bind 192.168.1.42"));
-        assert!(block.contains("reverse_proxy 127.0.0.1:4101"));
+        assert!(block.contains("reverse_proxy localhost:4101"));
         assert!(!block.contains("@not_local"));
     }
 
@@ -1142,7 +1145,7 @@ mod tests {
             &hmr_ports(),
         );
         assert!(!file.contains(":8090 {"));
-        assert!(!file.contains("reverse_proxy 127.0.0.1:4101\n}\n"));
+        assert!(!file.contains("reverse_proxy localhost:4101\n}\n"));
     }
 
     #[test]
