@@ -603,6 +603,15 @@ where
     });
 }
 
+/// A dev server's HMR port listens on loopback (`localhost` resolves to `[::1]`
+/// on macOS, `--host` variants still accept loopback). Wildcard or LAN
+/// listeners belong to the project's own API, database or other tooling, so
+/// bridging them would hijack a port the site does not own. The site port is
+/// skipped because Caddy already serves HMR there.
+fn is_hmr_candidate(address: &str, candidate: u16, site_port: u16) -> bool {
+    candidate != site_port && matches!(address, "127.0.0.1" | "::1")
+}
+
 /// Watches the site's process group for an extra listening port (Vite's HMR
 /// server) and exposes it through Caddy on the site's own domain so HTTPS pages
 /// can reach it without project changes.
@@ -625,16 +634,9 @@ fn spawn_hmr_detector(state: AppState, id: String, generation: u64, port: u16, p
             if !alive {
                 return;
             }
-            let lan = support::lan_ip();
             let candidates: Vec<u16> = support::group_listening_ports(pid)
                 .into_iter()
-                .filter(|(address, candidate)| {
-                    *candidate != port
-                        && (*address == "*"
-                            || address == "0.0.0.0"
-                            || address == "::"
-                            || Some(address.as_str()) == lan.as_deref())
-                })
+                .filter(|(address, candidate)| is_hmr_candidate(address, *candidate, port))
                 .map(|(_, candidate)| candidate)
                 .collect();
             let chosen = candidates.first().copied();
@@ -959,6 +961,20 @@ fn detect_framework(pkg: &Value) -> (String, FrameworkKind) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_loopback_ports_are_hmr() {
+        // Vite on `localhost` binds `[::1]`; a fallback port is bridged.
+        assert!(is_hmr_candidate("::1", 9005, 9004));
+        assert!(is_hmr_candidate("127.0.0.1", 24678, 9004));
+        // The site port is already served by Caddy.
+        assert!(!is_hmr_candidate("::1", 9004, 9004));
+        // A project API on a wildcard/LAN address is not an HMR server.
+        assert!(!is_hmr_candidate("*", 9094, 9004));
+        assert!(!is_hmr_candidate("0.0.0.0", 9094, 9004));
+        assert!(!is_hmr_candidate("::", 9094, 9004));
+        assert!(!is_hmr_candidate("192.168.1.42", 9094, 9004));
+    }
 
     #[test]
     fn share_urls_are_https() {
