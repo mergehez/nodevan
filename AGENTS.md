@@ -22,9 +22,36 @@ npm test                     # Vitest (frontend utilities)
 cargo test                   # in src-tauri
 cargo fmt                    # in src-tauri
 npm run tauri build -- --debug --bundles app   # packaging check
+npm run app                  # rebuild + reinstall + relaunch the app you run
 ```
 
+## After every change: rebuild the app you run
+
+The copy used day to day is the **release bundle**
+`src-tauri/target/release/bundle/macos/Nodevan.app`, not `tauri dev`. Any code
+change (Rust, React, sidecars) is invisible until it is rebuilt, so finish every
+task by rebuilding and relaunching it — do not stop at `tauri dev`.
+
+```bash
+npm run app                 # tests -> build -> bundle -> replace install -> relaunch
+npm run app -- --skip-tests # only when tests were just run
+npm run app -- --install    # also create /Applications/Nodevan.app
+```
+
+`scripts/rebuild-app.mjs` quits the running app first (its Caddy/Mailpit sidecars
+run from inside the bundle, and replacing a running executable can fail), runs
+`npm test`, `cargo fmt`/`cargo test`, `npm run build`, then
+`npm run tauri build -- --bundles app`. If a copy is installed elsewhere (e.g.
+`/Applications/Nodevan.app`) it is replaced with `ditto`; otherwise the bundle is
+launched in place. Pass `--debug`, `--no-install` or `--no-launch` to change that.
+Build the steps by hand only when the script itself is broken.
+
+- The CLI (`bin/nodevan.js`) needs no rebuild: `/opt/homebrew/bin/nodevan` links
+  straight to the repo file, but it only talks to a **running** app.
+
 ## Rules
+- after every change, rebuild and relaunch the release bundle — see “After every
+  change: rebuild the app you run” above
 - create tests for every new feature or bug
 - commit with a clear and short message, no description unless necessary. do not batch multiple unrelated changes in one commit
 - always review and test your code before pushing to the main branch
@@ -59,12 +86,19 @@ npm run tauri build -- --debug --bundles app   # packaging check
   process spawn so Vite accepts `.test` hosts.
 - The Caddyfile is generated from running sites and reloaded through
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
-- HMR: `sites.rs` detects the extra listening port in the site's process group
-  and `build_caddyfile` adds an HTTPS listener on `https://<domain>:<hmr>` bound
+- HMR: `sites.rs` detects an extra **loopback** listening port (`127.0.0.1` or
+  `::1`; Vite on `localhost` binds `[::1]`) in the site's process group and
+  `build_caddyfile` adds an HTTPS listener on `https://<domain>:<hmr>` bound
   to 127.0.0.1 and, for the exposed site, on `https://<lan-ip>:<hmr>` bound to the
-  LAN IP. Both proxy to `[::1]:<hmr>` (the dev server's wildcard). Because the
-  dev server keeps ::1, DNS intentionally answers A only (no AAAA) so browsers
+  LAN IP. Both proxy to `localhost:<hmr>`. Wildcard/LAN listeners belong to the
+  project's own API or tooling and must not be bridged; the site port itself is
+  skipped because Caddy already serves HMR there, and readiness probes both
+  loopback families so an IPv6-only dev server still counts as running. Because
+  the dev server keeps ::1, DNS intentionally answers A only (no AAAA) so browsers
   use 127.0.0.1 for `.test`. Sites auto-start oldest-first for a stable port.
+- All Caddy upstreams (`.test` routes, expose, HMR bridges) use `localhost:<port>`
+  rather than `127.0.0.1` — Vite started with the default host listens on `[::1]`
+  only, so a hard-coded IPv4 upstream answers 502.
 - One site at a time may set `exposed`; the Caddyfile then adds an HTTPS listener
   on `settings.exposePort` (site address = LAN IP, `tls internal`) without the
   loopback guard. Keep that guard on the `.test` virtual hosts. Exposing requires

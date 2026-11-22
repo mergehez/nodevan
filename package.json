@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "tauri": "tauri",
+    "app": "node scripts/rebuild-app.mjs",
     "fetch:sidecars": "node scripts/fetch-sidecars.mjs"
   },
   "dependencies": {
