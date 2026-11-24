@@ -99,6 +99,9 @@ Build the steps by hand only when the script itself is broken.
 - All Caddy upstreams (`.test` routes, expose, HMR bridges) use `localhost:<port>`
   rather than `127.0.0.1` — Vite started with the default host listens on `[::1]`
   only, so a hard-coded IPv4 upstream answers 502.
+- If Caddy exits unexpectedly, the service supervisor calls `sites::stop_all`
+  so no dev server keeps running without a proxy; an explicit Caddy stop or
+  restart does not cascade.
 - One site at a time may set `exposed`; the Caddyfile then adds an HTTPS listener
   on `settings.exposePort` (site address = LAN IP, `tls internal`) without the
   loopback guard. Keep that guard on the `.test` virtual hosts. Exposing requires

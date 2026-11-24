@@ -932,6 +932,17 @@ fn spawn_supervisor(
                     }
                 }
                 state.push_service_log(id, "system", format!("Process exited with code {code}."));
+                if id == ServiceId::Caddy {
+                    // Without the proxy the sites are unreachable; stop their
+                    // dev servers instead of leaving orphan processes behind.
+                    let stopped = crate::sites::stop_all(&state);
+                    if stopped > 0 {
+                        state.notice(
+                            "warn",
+                            format!("Caddy stopped; {stopped} dev server(s) stopped too."),
+                        );
+                    }
+                }
                 state.emit();
                 return;
             }

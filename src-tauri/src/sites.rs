@@ -558,6 +558,43 @@ pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Stops every running dev server without touching Caddy (used when the proxy
+/// itself goes away, e.g. Caddy crashed).
+pub fn stop_all(state: &AppState) -> usize {
+    let pids: Vec<u32> = {
+        let mut inner = state.inner.lock();
+        let mut pids = Vec::new();
+        for runtime in inner.sites.values_mut() {
+            if !matches!(
+                runtime.status,
+                SiteStatus::Running | SiteStatus::Starting | SiteStatus::Error
+            ) {
+                continue;
+            }
+            runtime.generation = runtime.generation.wrapping_add(1);
+            if matches!(runtime.status, SiteStatus::Running | SiteStatus::Starting) {
+                if let Some(pid) = runtime.pid.take() {
+                    pids.push(pid);
+                }
+            }
+            runtime.status = SiteStatus::Stopped;
+            runtime.started_at = None;
+            runtime.error = None;
+            runtime.hmr_port = None;
+            runtime.child.take();
+        }
+        pids
+    };
+    for pid in &pids {
+        support::signal_group(*pid, libc::SIGTERM);
+    }
+    if !pids.is_empty() {
+        crate::tunnel::stop(state);
+        state.emit();
+    }
+    pids.len()
+}
+
 pub async fn stop(state: &AppState, id: &str) -> Result<(), String> {
     crate::tunnel::stop_for_site(state, id);
     let pid = {
