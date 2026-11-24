@@ -162,6 +162,33 @@ fn find_sibling(server: &Path, names: &[&str]) -> Option<PathBuf> {
     None
 }
 
+/// True when a command line belongs to a process Nodevan spawned.
+fn is_nodevan_process(command: &str) -> bool {
+    command.contains("nodevan-mysql.sock") || command.contains("/Nodevan.app/Contents/MacOS/")
+}
+
+/// Kills sidecars left behind by a force-quit or crash of a previous run.
+pub fn cleanup_stale_processes(state: &AppState) {
+    let settings = state.inner.lock().settings.clone();
+    for port in [
+        settings.mysql_port,
+        settings.mailpit_smtp_port,
+        settings.mailpit_ui_port,
+        settings.http_port,
+        settings.https_port,
+    ] {
+        let Some((pid, _)) = support::port_owner(port) else {
+            continue;
+        };
+        let Some(command) = support::process_command_line(pid) else {
+            continue;
+        };
+        if is_nodevan_process(&command) {
+            support::signal_group(pid, libc::SIGKILL);
+        }
+    }
+}
+
 pub async fn start(state: &AppState, id: ServiceId) -> Result<(), String> {
     start_inner(state, id, true).await
 }
@@ -640,6 +667,27 @@ async fn start_mysql(state: &AppState, generation: u64, binary: &Path) -> Result
         )
     };
     let data_dir = sql_data_dir;
+    if !support::is_port_free(port) {
+        // An orphaned mysqld from this app can still hold the port; reclaim it.
+        if let Some((pid, _)) = support::port_owner(port) {
+            let ours = support::process_command_line(pid)
+                .map(|command| is_nodevan_process(&command))
+                .unwrap_or(false);
+            if ours {
+                support::signal_pid(pid, libc::SIGTERM);
+                for _ in 0..50 {
+                    if support::is_port_free(port) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                if !support::is_port_free(port) {
+                    support::signal_pid(pid, libc::SIGKILL);
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+            }
+        }
+    }
     if !support::is_port_free(port) {
         if support::dbngin_mysql_running() {
             return Err(format!(
@@ -1144,6 +1192,19 @@ mod tests {
         assert!(!should_auto_restart(ServiceId::Mysql, true, 4));
         assert!(!should_auto_restart(ServiceId::Mailpit, false, 1));
         assert!(!should_auto_restart(ServiceId::Caddy, true, 1));
+    }
+
+    #[test]
+    fn recognizes_its_own_sidecars() {
+        assert!(is_nodevan_process(
+            "/Users/x/Nodevan.app/Contents/MacOS/mailpit --smtp 127.0.0.1:1025"
+        ));
+        assert!(is_nodevan_process(
+            "/Users/Shared/DBngin/mysql/8.0.33/bin/mysqld --socket=/tmp/nodevan-mysql.sock --port=3306"
+        ));
+        assert!(!is_nodevan_process(
+            "/Users/Shared/DBngin/mysql/8.0.33/bin/mysqld --datadir=/Users/Shared/DBngin/data"
+        ));
     }
 
     #[test]

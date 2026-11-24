@@ -140,6 +140,10 @@ Build the steps by hand only when the script itself is broken.
   address (`0.0.0.0`), not on `127.0.0.1`. Caddy binds wildcard and each route
   rejects non-loopback clients with a 403. Port checks for Caddy must therefore
   probe `0.0.0.0`, not loopback; other services still bind loopback.
+- Sidecars left by a force-quit are reclaimed at boot by sweeping the service
+  ports and killing owners whose command line contains `nodevan-mysql.sock` or
+  the Nodevan bundle path. `dbngin_mysql_running` ignores our own socket so a
+  Nodevan mysqld on DBngin's datadir is never reported as DBngin.
 - MySQL is intentionally not bundled; resolve `mysqld`/`mariadbd` from settings,
   the app bundle, `$PATH`, or DBngin's `/Users/Shared/DBngin/mysql/*/bin`.
   `settings.mysqlDataDir` may point at DBngin's data folder; never initialize a

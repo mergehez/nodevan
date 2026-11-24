@@ -398,6 +398,7 @@ pub fn bootstrap(app: AppHandle) {
     let state = app.state::<AppState>().inner().clone();
     crate::control::start(app.clone());
     crate::sites::cleanup_stale_pids(&state);
+    crate::services::cleanup_stale_processes(&state);
     tauri::async_runtime::spawn(crate::ca_server::start(state.clone()));
     if let Err(err) = dns::start(&state) {
         state.notice("warn", err);
