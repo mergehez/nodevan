@@ -33,6 +33,8 @@ pub struct Inner {
     pub dns: DnsRuntime,
     pub tunnel: Option<crate::tunnel::TunnelRuntime>,
     pub ca_port: Option<u16>,
+    /// Sites stopped by the Caddy-exit cascade; restarted once Caddy is back.
+    pub resume_sites: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -115,6 +117,7 @@ impl AppState {
                 onboarding: Onboarding::default(),
                 tunnel: None,
                 ca_port: None,
+                resume_sites: Vec::new(),
                 dns: DnsRuntime {
                     port: dns_port,
                     ..DnsRuntime::default()

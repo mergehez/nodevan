@@ -454,6 +454,7 @@ fn validate_port(
 }
 
 pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
+    state.inner.lock().resume_sites.retain(|entry| entry != id);
     let (command_line, cwd, port, generation, domain) = {
         let mut inner = state.inner.lock();
         let runtime = inner
@@ -564,6 +565,7 @@ pub fn stop_all(state: &AppState) -> usize {
     let pids: Vec<u32> = {
         let mut inner = state.inner.lock();
         let mut pids = Vec::new();
+        let mut stopped_ids = Vec::new();
         for runtime in inner.sites.values_mut() {
             if !matches!(
                 runtime.status,
@@ -576,12 +578,18 @@ pub fn stop_all(state: &AppState) -> usize {
                 if let Some(pid) = runtime.pid.take() {
                     pids.push(pid);
                 }
+                stopped_ids.push(runtime.config.id.clone());
             }
             runtime.status = SiteStatus::Stopped;
             runtime.started_at = None;
             runtime.error = None;
             runtime.hmr_port = None;
             runtime.child.take();
+        }
+        for id in &stopped_ids {
+            if !inner.resume_sites.contains(id) {
+                inner.resume_sites.push(id.clone());
+            }
         }
         pids
     };
@@ -599,6 +607,7 @@ pub async fn stop(state: &AppState, id: &str) -> Result<(), String> {
     crate::tunnel::stop_for_site(state, id);
     let pid = {
         let mut inner = state.inner.lock();
+        inner.resume_sites.retain(|entry| entry != id);
         let runtime = inner
             .sites
             .get_mut(id)
@@ -645,7 +654,13 @@ where
 /// listeners belong to the project's own API, database or other tooling, so
 /// bridging them would hijack a port the site does not own. The site port is
 /// skipped because Caddy already serves HMR there.
-fn is_hmr_candidate(address: &str, candidate: u16, site_port: u16) -> bool {
+/// Caddy can only take the loopback address the dev server does *not* hold.
+/// `::1` is bridgeable (Caddy binds 127.0.0.1); `127.0.0.1` is not.
+fn is_bridgeable_hmr(address: &str) -> bool {
+    address == "::1"
+}
+
+fn is_loopback_listener(address: &str, candidate: u16, site_port: u16) -> bool {
     candidate != site_port && matches!(address, "127.0.0.1" | "::1")
 }
 
@@ -671,12 +686,27 @@ fn spawn_hmr_detector(state: AppState, id: String, generation: u64, port: u16, p
             if !alive {
                 return;
             }
-            let candidates: Vec<u16> = support::group_listening_ports(pid)
-                .into_iter()
-                .filter(|(address, candidate)| is_hmr_candidate(address, *candidate, port))
-                .map(|(_, candidate)| candidate)
+            let listeners = support::group_listening_ports(pid);
+            let candidates: Vec<u16> = listeners
+                .iter()
+                .filter(|(address, candidate)| is_loopback_listener(address, *candidate, port))
+                .filter(|(address, _)| is_bridgeable_hmr(address))
+                .map(|(_, candidate)| *candidate)
                 .collect();
             let chosen = candidates.first().copied();
+
+            if chosen.is_none()
+                && listeners.iter().any(|(address, candidate)| {
+                    is_loopback_listener(address, *candidate, port) && address == "127.0.0.1"
+                })
+            {
+                state.push_site_log(
+                    &id,
+                    "system",
+                    "Live reload not bridged: Vite HMR listens on 127.0.0.1 (expected ::1).",
+                );
+                return;
+            }
             let current = state.inner.lock().sites.get(&id).and_then(|r| r.hmr_port);
 
             if let Some(hmr) = chosen {
@@ -1001,16 +1031,19 @@ mod tests {
 
     #[test]
     fn only_loopback_ports_are_hmr() {
-        // Vite on `localhost` binds `[::1]`; a fallback port is bridged.
-        assert!(is_hmr_candidate("::1", 9005, 9004));
-        assert!(is_hmr_candidate("127.0.0.1", 24678, 9004));
+        // Vite on `localhost` binds `[::1]`; only that is bridgeable.
+        assert!(is_loopback_listener("::1", 9005, 9004));
+        assert!(is_loopback_listener("127.0.0.1", 24678, 9004));
+        assert!(is_bridgeable_hmr("::1"));
+        // Caddy cannot bind 127.0.0.1 when the dev server already owns it.
+        assert!(!is_bridgeable_hmr("127.0.0.1"));
         // The site port is already served by Caddy.
-        assert!(!is_hmr_candidate("::1", 9004, 9004));
+        assert!(!is_loopback_listener("::1", 9004, 9004));
         // A project API on a wildcard/LAN address is not an HMR server.
-        assert!(!is_hmr_candidate("*", 9094, 9004));
-        assert!(!is_hmr_candidate("0.0.0.0", 9094, 9004));
-        assert!(!is_hmr_candidate("::", 9094, 9004));
-        assert!(!is_hmr_candidate("192.168.1.42", 9094, 9004));
+        assert!(!is_loopback_listener("*", 9094, 9004));
+        assert!(!is_loopback_listener("0.0.0.0", 9094, 9004));
+        assert!(!is_loopback_listener("::", 9094, 9004));
+        assert!(!is_loopback_listener("192.168.1.42", 9094, 9004));
     }
 
     #[test]

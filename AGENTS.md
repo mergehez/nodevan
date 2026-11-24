@@ -87,8 +87,11 @@ Build the steps by hand only when the script itself is broken.
 - The Caddyfile is generated from running sites and reloaded through
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
 - HMR: `sites.rs` detects an extra **loopback** listening port (`127.0.0.1` or
-  `::1`; Vite on `localhost` binds `[::1]`) in the site's process group and
-  `build_caddyfile` adds an HTTPS listener on `https://<domain>:<hmr>` bound
+  `::1`; Vite on `localhost` binds `[::1]`) in the site's process group. Only
+  `::1` is bridged — Caddy cannot take `127.0.0.1:<port>` when the dev server
+  already owns that exact address, so those sites log "not bridged" and no HMR
+  listener is added instead of failing the reload. `build_caddyfile` then adds
+  an HTTPS listener on `https://<domain>:<hmr>` bound
   to 127.0.0.1 and, for the exposed site, on `https://<lan-ip>:<hmr>` bound to the
   LAN IP. Both proxy to `localhost:<hmr>`. Wildcard/LAN listeners belong to the
   project's own API or tooling and must not be bridged; the site port itself is
@@ -101,7 +104,8 @@ Build the steps by hand only when the script itself is broken.
   only, so a hard-coded IPv4 upstream answers 502.
 - If Caddy exits unexpectedly, the service supervisor calls `sites::stop_all`
   so no dev server keeps running without a proxy; an explicit Caddy stop or
-  restart does not cascade.
+  restart does not cascade. Those ids are kept in `Inner.resume_sites` and
+  restarted automatically once Caddy is ready again.
 - One site at a time may set `exposed`; the Caddyfile then adds an HTTPS listener
   on `settings.exposePort` (site address = LAN IP, `tls internal`) without the
   loopback guard. Keep that guard on the `.test` virtual hosts. Exposing requires

@@ -198,6 +198,7 @@ pub async fn start(state: &AppState, id: ServiceId) -> Result<(), String> {
                 );
                 state.refresh_env();
                 state.emit();
+                resume_sites_after_caddy(state);
                 return Ok(());
             }
             Err(err) => {
@@ -869,6 +870,22 @@ where
     });
 }
 
+/// Restarts dev servers that were stopped when Caddy went away.
+fn resume_sites_after_caddy(state: &AppState) {
+    let state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        let ids = {
+            let mut inner = state.inner.lock();
+            std::mem::take(&mut inner.resume_sites)
+        };
+        for id in ids {
+            if let Err(err) = crate::sites::start(&state, &id).await {
+                state.notice("warn", format!("Could not restart a dev server: {err}"));
+            }
+        }
+    });
+}
+
 fn spawn_supervisor(
     state: AppState,
     id: ServiceId,
@@ -973,6 +990,9 @@ fn spawn_supervisor(
                         state.refresh_env();
                     }
                     state.emit();
+                    if id == ServiceId::Caddy {
+                        resume_sites_after_caddy(&state);
+                    }
                 } else if started.elapsed() > timeout {
                     let last = state.last_service_line(id);
                     let message = match last {
