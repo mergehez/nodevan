@@ -870,6 +870,31 @@ where
     });
 }
 
+#[cfg(unix)]
+fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal()
+}
+
+#[cfg(not(unix))]
+fn exit_signal(_: &std::process::ExitStatus) -> Option<i32> {
+    None
+}
+
+/// Clear, user-facing text for a service that exited (never a stray log line).
+fn exit_message(success: bool, code: Option<i32>, signal: Option<i32>) -> String {
+    if success {
+        return "Stopped.".to_string();
+    }
+    if let Some(signal) = signal {
+        return format!("Stopped by signal {signal}.");
+    }
+    match code {
+        Some(code) => format!("Exited with code {code}."),
+        None => "Stopped unexpectedly.".to_string(),
+    }
+}
+
 /// Restarts dev servers that were stopped when Caddy went away.
 fn resume_sites_after_caddy(state: &AppState) {
     let state = state.clone();
@@ -925,19 +950,9 @@ fn spawn_supervisor(
             };
 
             if let Some(status) = exit {
-                let last = state.last_service_line(id);
-                let code = status
-                    .code()
-                    .map(|code| code.to_string())
-                    .unwrap_or_else(|| "signal".into());
-                let detail = if status.success() {
-                    "Stopped.".to_string()
-                } else {
-                    match last {
-                        Some(line) if !line.trim().is_empty() => line,
-                        _ => format!("Exited with code {code}."),
-                    }
-                };
+                let code = status.code();
+                let signal = exit_signal(&status);
+                let detail = exit_message(status.success(), code, signal);
                 if let Some(runtime) = state.inner.lock().services.get_mut(&id) {
                     if runtime.generation == generation {
                         runtime.status = if status.success() {
@@ -948,7 +963,7 @@ fn spawn_supervisor(
                         runtime.detail = Some(detail.clone());
                     }
                 }
-                state.push_service_log(id, "system", format!("Process exited with code {code}."));
+                state.push_service_log(id, "system", format!("Process exited: {detail}"));
                 if id == ServiceId::Caddy {
                     // Without the proxy the sites are unreachable; stop their
                     // dev servers instead of leaving orphan processes behind.
@@ -1051,6 +1066,14 @@ fn fail(state: &AppState, id: ServiceId, generation: u64, message: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn describes_service_exits() {
+        assert_eq!(exit_message(true, Some(0), None), "Stopped.");
+        assert_eq!(exit_message(false, None, Some(15)), "Stopped by signal 15.");
+        assert_eq!(exit_message(false, Some(1), None), "Exited with code 1.");
+        assert_eq!(exit_message(false, None, None), "Stopped unexpectedly.");
+    }
 
     #[test]
     fn caddyfile_contains_routes_and_redirects() {
