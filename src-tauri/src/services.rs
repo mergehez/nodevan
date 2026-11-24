@@ -60,6 +60,7 @@ pub struct ServiceRuntime {
     pub pid: Option<u32>,
     pub detail: Option<String>,
     pub generation: u64,
+    pub auto_restarts: u32,
 }
 
 impl ServiceRuntime {
@@ -70,6 +71,7 @@ impl ServiceRuntime {
             pid: None,
             detail: None,
             generation: 0,
+            auto_restarts: 0,
         }
     }
 
@@ -161,6 +163,13 @@ fn find_sibling(server: &Path, names: &[&str]) -> Option<PathBuf> {
 }
 
 pub async fn start(state: &AppState, id: ServiceId) -> Result<(), String> {
+    start_inner(state, id, true).await
+}
+
+async fn start_inner(state: &AppState, id: ServiceId, reset_attempts: bool) -> Result<(), String> {
+    if state.shutting_down() {
+        return Err("Nodevan is shutting down.".into());
+    }
     if let Some(status) = state.service_status(id) {
         if matches!(status, ServiceStatus::Running | ServiceStatus::Starting) {
             return Ok(());
@@ -176,6 +185,9 @@ pub async fn start(state: &AppState, id: ServiceId) -> Result<(), String> {
         runtime.generation = runtime.generation.wrapping_add(1);
         runtime.status = ServiceStatus::Starting;
         runtime.detail = None;
+        if reset_attempts {
+            runtime.auto_restarts = 0;
+        }
         runtime.generation
     };
     state.emit();
@@ -256,6 +268,7 @@ pub async fn stop(state: &AppState, id: ServiceId) -> Result<(), String> {
         runtime.generation = runtime.generation.wrapping_add(1);
         runtime.status = ServiceStatus::Stopped;
         runtime.detail = None;
+        runtime.auto_restarts = 0;
         runtime.child.take();
         runtime.pid.take()
     };
@@ -841,6 +854,12 @@ fn adopt_child(
     child: tokio::process::Child,
     pid: Option<u32>,
 ) -> Result<(), String> {
+    if state.shutting_down() {
+        if let Some(pid) = pid {
+            support::signal_group(pid, libc::SIGTERM);
+        }
+        return Err("Nodevan is shutting down.".into());
+    }
     let mut inner = state.inner.lock();
     let Some(runtime) = inner.services.get_mut(&id) else {
         return Err("Unknown service.".into());
@@ -879,6 +898,17 @@ fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
 #[cfg(not(unix))]
 fn exit_signal(_: &std::process::ExitStatus) -> Option<i32> {
     None
+}
+
+const AUTO_RESTART_LIMIT: u32 = 3;
+
+/// Mailpit and MySQL recover from unexpected exits; Caddy has its own path.
+fn auto_restartable(id: ServiceId) -> bool {
+    matches!(id, ServiceId::Mailpit | ServiceId::Mysql)
+}
+
+fn should_auto_restart(id: ServiceId, ready: bool, attempts: u32) -> bool {
+    ready && auto_restartable(id) && attempts <= AUTO_RESTART_LIMIT
 }
 
 /// Clear, user-facing text for a service that exited (never a stray log line).
@@ -963,6 +993,18 @@ fn spawn_supervisor(
                         runtime.detail = Some(detail.clone());
                     }
                 }
+                let attempt = if ready && auto_restartable(id) {
+                    let mut inner = state.inner.lock();
+                    match inner.services.get_mut(&id) {
+                        Some(runtime) if runtime.generation == generation => {
+                            runtime.auto_restarts += 1;
+                            runtime.auto_restarts
+                        }
+                        _ => 0,
+                    }
+                } else {
+                    0
+                };
                 state.push_service_log(id, "system", format!("Process exited: {detail}"));
                 if id == ServiceId::Caddy {
                     // Without the proxy the sites are unreachable; stop their
@@ -972,6 +1014,34 @@ fn spawn_supervisor(
                         state.notice(
                             "warn",
                             format!("Caddy stopped; {stopped} dev server(s) stopped too."),
+                        );
+                    }
+                } else if attempt > 0 {
+                    if should_auto_restart(id, ready, attempt) {
+                        state.notice(
+                            "warn",
+                            format!("{} exited; restarting automatically (attempt {attempt}/{AUTO_RESTART_LIMIT}).", id.as_str()),
+                        );
+                        let state = state.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_secs(u64::from(attempt))).await;
+                            if state.shutting_down() {
+                                return;
+                            }
+                            if let Err(err) = start_inner(&state, id, false).await {
+                                state.notice(
+                                    "error",
+                                    format!("{} could not restart: {err}", id.as_str()),
+                                );
+                            }
+                        });
+                    } else {
+                        state.notice(
+                            "error",
+                            format!(
+                                "{} keeps exiting; start it manually once the cause is fixed.",
+                                id.as_str()
+                            ),
                         );
                     }
                 }
@@ -1066,6 +1136,15 @@ fn fail(state: &AppState, id: ServiceId, generation: u64, message: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_mailpit_and_mysql_auto_restart() {
+        assert!(should_auto_restart(ServiceId::Mailpit, true, 1));
+        assert!(should_auto_restart(ServiceId::Mysql, true, 3));
+        assert!(!should_auto_restart(ServiceId::Mysql, true, 4));
+        assert!(!should_auto_restart(ServiceId::Mailpit, false, 1));
+        assert!(!should_auto_restart(ServiceId::Caddy, true, 1));
+    }
 
     #[test]
     fn describes_service_exits() {

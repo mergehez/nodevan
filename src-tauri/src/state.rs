@@ -20,6 +20,7 @@ pub struct AppState {
     pub paths: Arc<AppPaths>,
     pub inner: Arc<Mutex<Inner>>,
     pub suppress_hide: Arc<AtomicBool>,
+    shutting_down: Arc<AtomicBool>,
 }
 
 pub struct Inner {
@@ -124,6 +125,7 @@ impl AppState {
                 },
             })),
             suppress_hide: Arc::new(AtomicBool::new(false)),
+            shutting_down: Arc::new(AtomicBool::new(false)),
         };
         state.refresh_env();
         Ok(state)
@@ -317,7 +319,14 @@ impl AppState {
             .map(|entry| entry.line.clone())
     }
 
+    pub fn shutting_down(&self) -> bool {
+        self.shutting_down
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub fn shutdown(&self) {
+        self.shutting_down
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         crate::control::cleanup();
         let mut inner = self.inner.lock();
         if let Some(handle) = inner.dns.handle.take() {

@@ -102,6 +102,9 @@ Build the steps by hand only when the script itself is broken.
 - All Caddy upstreams (`.test` routes, expose, HMR bridges) use `localhost:<port>`
   rather than `127.0.0.1` — Vite started with the default host listens on `[::1]`
   only, so a hard-coded IPv4 upstream answers 502.
+- Mailpit and MySQL restart themselves up to three times (1–3 s backoff) when
+  they exit while running; a manual start or stop resets the counter. Caddy is
+  excluded and uses the cascade below.
 - If Caddy exits unexpectedly, the service supervisor calls `sites::stop_all`
   so no dev server keeps running without a proxy; an explicit Caddy stop or
   restart does not cascade. Those ids are kept in `Inner.resume_sites` and
