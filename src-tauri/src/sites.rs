@@ -411,6 +411,7 @@ pub fn remove(state: &AppState, id: &str) -> Result<(), String> {
     if let Some(pid) = pid {
         support::signal_group(pid, libc::SIGTERM);
     }
+    persist_running_pids(state);
     state.persist_sites()?;
     state.emit();
     let state = state.clone();
@@ -453,7 +454,81 @@ fn validate_port(
     Ok(port)
 }
 
+fn running_pids_path(state: &AppState) -> PathBuf {
+    state.paths.data_dir.join("site-pids.json")
+}
+
+fn persist_running_pids(state: &AppState) {
+    let entries: std::collections::BTreeMap<String, u32> = {
+        let inner = state.inner.lock();
+        inner
+            .sites
+            .values()
+            .filter_map(|runtime| runtime.pid.map(|pid| (runtime.config.id.clone(), pid)))
+            .collect()
+    };
+    let path = running_pids_path(state);
+    if entries.is_empty() {
+        let _ = fs::remove_file(&path);
+        return;
+    }
+    let Ok(raw) = serde_json::to_string(&entries) else {
+        return;
+    };
+    let tmp = path.with_extension("json.tmp");
+    if fs::write(&tmp, raw).is_ok() {
+        let _ = fs::rename(tmp, path);
+    }
+}
+
+/// Kills dev server groups recorded by a previous Nodevan run (force-quit or
+/// crash) so their ports are free before sites auto-start.
+pub fn cleanup_stale_pids(state: &AppState) {
+    let path = running_pids_path(state);
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(entries) = serde_json::from_str::<std::collections::BTreeMap<String, u32>>(&raw) else {
+        let _ = fs::remove_file(&path);
+        return;
+    };
+    let mut killed = 0;
+    for (id, pid) in entries {
+        let site_path = state
+            .inner
+            .lock()
+            .sites
+            .get(&id)
+            .map(|runtime| runtime.config.path.clone());
+        let Some(site_path) = site_path else {
+            continue;
+        };
+        if !support::process_alive(pid) {
+            continue;
+        }
+        // Only kill processes still running from the site's folder (PID reuse
+        // or a manually started shell elsewhere must not be touched).
+        let matches = support::process_cwd(pid)
+            .map(|cwd| cwd == site_path || cwd.starts_with(&format!("{site_path}/")))
+            .unwrap_or(false);
+        if matches {
+            support::signal_group(pid, libc::SIGKILL);
+            killed += 1;
+        }
+    }
+    let _ = fs::remove_file(&path);
+    if killed > 0 {
+        state.notice(
+            "warn",
+            format!("Cleaned up {killed} dev server(s) left over from a previous run."),
+        );
+    }
+}
+
 pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
+    if state.shutting_down() {
+        return Err("Nodevan is shutting down.".into());
+    }
     state.inner.lock().resume_sites.retain(|entry| entry != id);
     let (command_line, cwd, port, generation, domain) = {
         let mut inner = state.inner.lock();
@@ -539,15 +614,24 @@ pub async fn start(state: &AppState, id: &str) -> Result<(), String> {
         spawn_site_pump(state.clone(), id.to_string(), "stderr", stderr);
     }
 
-    {
+    let adopted = {
         let mut inner = state.inner.lock();
-        if let Some(runtime) = inner.sites.get_mut(id) {
-            if runtime.generation == generation {
+        match inner.sites.get_mut(id) {
+            Some(runtime) if runtime.generation == generation && !state.shutting_down() => {
                 runtime.pid = pid;
                 runtime.child = Some(child);
+                true
             }
+            _ => false,
         }
+    };
+    if !adopted {
+        if let Some(pid) = pid {
+            support::signal_group(pid, libc::SIGKILL);
+        }
+        return Err("Site start was cancelled.".into());
     }
+    persist_running_pids(state);
 
     state.push_site_log(id, "system", format!("$ {command_line}"));
     spawn_site_supervisor(state.clone(), id.to_string(), generation, port);
@@ -596,6 +680,7 @@ pub fn stop_all(state: &AppState) -> usize {
     for pid in &pids {
         support::signal_group(*pid, libc::SIGTERM);
     }
+    persist_running_pids(state);
     if !pids.is_empty() {
         crate::tunnel::stop(state);
         state.emit();
@@ -625,6 +710,7 @@ pub async fn stop(state: &AppState, id: &str) -> Result<(), String> {
         support::terminate_group(pid).await;
         state.push_site_log(id, "system", "Stopped by Nodevan.");
     }
+    persist_running_pids(state);
     state.emit();
     let _ = services::apply_caddy(state).await;
     Ok(())
@@ -758,6 +844,7 @@ fn spawn_site_supervisor(state: AppState, id: String, generation: u64, port: u16
             let mut terminated = false;
             let mut timed_out = false;
             let mut caddy_dirty = false;
+            let mut hmr_cleared = false;
             let mut system_line: Option<String> = None;
 
             {
@@ -784,6 +871,7 @@ fn spawn_site_supervisor(state: AppState, id: String, generation: u64, port: u16
                             } else {
                                 SiteStatus::Error
                             };
+                            hmr_cleared = true;
                             runtime.error = if status.success() {
                                 None
                             } else {
@@ -826,6 +914,9 @@ fn spawn_site_supervisor(state: AppState, id: String, generation: u64, port: u16
                 }
             }
 
+            if hmr_cleared {
+                persist_running_pids(&state);
+            }
             if let Some(line) = system_line {
                 state.push_site_log(&id, "system", line);
             }

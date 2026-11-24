@@ -80,7 +80,9 @@ Build the steps by hand only when the script itself is broken.
 - Logs are capped at 500 lines per source in Rust; the UI merges by monotonic
   `seq`. Do not drop the `seq` field.
 - Sites run in their own process group via `/bin/zsh -lc`; always terminate the
-  group, not only the shell PID.
+  group, not only the shell PID. Running group PIDs are persisted to
+  `site-pids.json`; boot kills leftovers whose cwd is inside the site folder,
+  and `sites::start` refuses to spawn while `shutting_down`.
 - The site start environment includes
   `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<domain>`; keep it when changing the
   process spawn so Vite accepts `.test` hosts.
