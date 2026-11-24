@@ -4,6 +4,7 @@ import type {
   AddSitePayload,
   AppState,
   LogEntry,
+  PortOwner,
   ProjectInfo,
   Settings,
   UpdateSitePayload,
@@ -18,6 +19,10 @@ export const api = {
     invoke<AppState>("update_site", { input }),
   removeSite: (id: string) => invoke<AppState>("remove_site", { id }),
   startSite: (id: string) => invoke<AppState>("start_site", { id }),
+  inspectPort: (port: number) =>
+    invoke<PortOwner | null>("inspect_port", { port }),
+  killPortOwner: (port: number, pid: number) =>
+    invoke<void>("kill_port_owner", { port, pid }),
   stopSite: (id: string) => invoke<AppState>("stop_site", { id }),
   restartSite: (id: string) => invoke<AppState>("restart_site", { id }),
 

@@ -712,6 +712,56 @@ pub fn trust_ca(ca: &Path) -> Result<(), String> {
     ))
 }
 
+/// Finds the process listening on a TCP port (first listener).
+pub fn port_owner(port: u16) -> Option<(u32, String)> {
+    let output = Command::new("/usr/sbin/lsof")
+        .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpc"])
+        .output()
+        .ok()?;
+    parse_lsof_owner(&String::from_utf8_lossy(&output.stdout))
+}
+
+pub fn parse_lsof_owner(output: &str) -> Option<(u32, String)> {
+    let mut pid = None;
+    let mut name = None;
+    for line in output.lines() {
+        if let Some(value) = line.strip_prefix('p') {
+            pid = value.parse::<u32>().ok();
+        } else if let Some(value) = line.strip_prefix('c') {
+            name = Some(value.trim().to_string());
+        }
+        if let (Some(pid), Some(name)) = (pid, &name) {
+            return Some((pid, name.clone()));
+        }
+    }
+    pid.map(|pid| (pid, "process".to_string()))
+}
+
+pub fn process_command_line(pid: u32) -> Option<String> {
+    let output = Command::new("/bin/ps")
+        .args(["-o", "command=", "-p", &pid.to_string()])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+pub fn process_cwd(pid: u32) -> Option<String> {
+    let output = Command::new("/usr/sbin/lsof")
+        .args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix('n').map(str::to_string))
+}
+
+pub fn signal_pid(pid: u32, signal: i32) {
+    unsafe {
+        libc::kill(pid as i32, signal);
+    }
+}
+
 pub fn signal_group(pid: u32, signal: i32) {
     unsafe {
         libc::kill(-(pid as i32), signal);
@@ -790,6 +840,24 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         assert!(port_open(port));
         assert!(!is_port_free(port));
+    }
+
+    #[test]
+    fn finds_the_process_owning_a_port() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (pid, name) = port_owner(port).expect("listener owner");
+        assert_eq!(pid, std::process::id());
+        assert!(!name.is_empty());
+    }
+
+    #[test]
+    fn parses_port_owner() {
+        assert_eq!(
+            parse_lsof_owner("p4321\ncsome-server\np9999\n"),
+            Some((4321, "some-server".to_string()))
+        );
+        assert_eq!(parse_lsof_owner(""), None);
     }
 
     #[test]

@@ -86,6 +86,51 @@ pub async fn remove_site(state: State<'_, AppState>, id: String) -> Result<AppVi
     Ok(state.view())
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortOwnerView {
+    pub port: u16,
+    pub pid: u32,
+    pub command: String,
+    pub cwd: Option<String>,
+}
+
+#[tauri::command]
+pub fn inspect_port(port: u16) -> Option<PortOwnerView> {
+    let (pid, name) = support::port_owner(port)?;
+    Some(PortOwnerView {
+        port,
+        pid,
+        command: support::process_command_line(pid).unwrap_or(name),
+        cwd: support::process_cwd(pid),
+    })
+}
+
+#[tauri::command]
+pub async fn kill_port_owner(port: u16, pid: u32) -> Result<(), String> {
+    let Some((current, _)) = support::port_owner(port) else {
+        return Ok(());
+    };
+    if current != pid {
+        return Err("Another process is using that port now.".into());
+    }
+    support::signal_pid(pid, libc::SIGTERM);
+    for _ in 0..30 {
+        if !support::port_open(port) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    support::signal_pid(pid, libc::SIGKILL);
+    for _ in 0..20 {
+        if !support::port_open(port) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err(format!("Port {port} is still in use."))
+}
+
 #[tauri::command]
 pub async fn start_site(state: State<'_, AppState>, id: String) -> Result<AppView, String> {
     sites::start(&state, &id).await?;

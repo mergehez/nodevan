@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AddSiteModal } from "./components/AddSiteModal";
 import { EditSiteModal } from "./components/EditSiteModal";
 import { ExposeModal } from "./components/ExposeModal";
+import { PortConflictModal } from "./components/PortConflictModal";
 import { Header } from "./components/Header";
 import { LogDrawer } from "./components/LogDrawer";
 import { OnboardingBanner } from "./components/OnboardingBanner";
@@ -16,7 +17,7 @@ import { Spinner } from "./components/primitives";
 import { sourceKey, useNodevan } from "./hooks/useNodevan";
 import { api } from "./lib/api";
 import { cn } from "./lib/format";
-import type { AppState, ServiceId, Site } from "./types";
+import type { AppState, PortOwner, ServiceId, Site } from "./types";
 
 function errorText(error: unknown) {
   if (typeof error === "string") return error;
@@ -66,6 +67,11 @@ export default function App() {
   const [removeTarget, setRemoveTarget] = useState<Site | null>(null);
   const [editTarget, setEditTarget] = useState<Site | null>(null);
   const [exposeTarget, setExposeTarget] = useState<Site | null>(null);
+  const [portConflict, setPortConflict] = useState<{
+    site: Site;
+    owner: PortOwner;
+  } | null>(null);
+  const [killingPort, setKillingPort] = useState(false);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
@@ -183,15 +189,51 @@ export default function App() {
     void run(id, setBusyService, () => api.restartService(id));
 
   const startSite = async (site: Site) => {
-    const next = await run(site.id, setBusySite, () => api.startSite(site.id));
-    if (!next) return;
-    const caddy = next.services.find((service) => service.id === "caddy");
-    if (caddy?.installed && caddy.status !== "running") {
-      try {
-        applyState(await api.startService("caddy"));
-      } catch (error) {
-        notify("warn", `Caddy could not start: ${errorText(error)}`);
+    setBusySite(site.id);
+    try {
+      const next = await api.startSite(site.id);
+      applyState(next);
+      const caddy = next.services.find((service) => service.id === "caddy");
+      if (caddy?.installed && caddy.status !== "running") {
+        try {
+          applyState(await api.startService("caddy"));
+        } catch (error) {
+          notify("warn", `Caddy could not start: ${errorText(error)}`);
+        }
       }
+    } catch (error) {
+      const message = errorText(error);
+      try {
+        applyState(await api.getState());
+      } catch {
+        // Keep the last known state.
+      }
+      if (message.toLowerCase().includes("already in use")) {
+        const owner = await api.inspectPort(site.port).catch(() => null);
+        if (owner) {
+          setPortConflict({ site, owner });
+          return;
+        }
+      }
+      notify("error", message);
+    } finally {
+      setBusySite(null);
+    }
+  };
+
+  const killPortOwner = async () => {
+    if (!portConflict) return;
+    setKillingPort(true);
+    try {
+      await api.killPortOwner(portConflict.owner.port, portConflict.owner.pid);
+      const { site, owner } = portConflict;
+      setPortConflict(null);
+      notify("info", `Killed ${owner.command} (pid ${owner.pid}).`);
+      await startSite(site);
+    } catch (error) {
+      notify("error", errorText(error));
+    } finally {
+      setKillingPort(false);
     }
   };
 
@@ -395,6 +437,16 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           onApply={applyState}
           onNotice={notify}
+        />
+      ) : null}
+
+      {portConflict ? (
+        <PortConflictModal
+          site={portConflict.site}
+          owner={portConflict.owner}
+          busy={killingPort}
+          onCancel={() => setPortConflict(null)}
+          onKill={() => void killPortOwner()}
         />
       ) : null}
 

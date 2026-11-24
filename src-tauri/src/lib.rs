@@ -90,6 +90,8 @@ pub fn run() {
             commands::add_site,
             commands::update_site,
             commands::remove_site,
+            commands::inspect_port,
+            commands::kill_port_owner,
             commands::start_site,
             commands::stop_site,
             commands::restart_site,

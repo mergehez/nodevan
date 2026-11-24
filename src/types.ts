@@ -77,6 +77,13 @@ export interface AppState {
   caUrl: string | null;
 }
 
+export interface PortOwner {
+  port: number;
+  pid: number;
+  command: string;
+  cwd: string | null;
+}
+
 export interface TunnelState {
   siteId: string;
   url: string | null;
