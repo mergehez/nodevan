@@ -102,47 +102,456 @@ const HELP_BANNER = `
   Local Node.js Development Environment
 `;
 
-function help() {
+const JSON_OPTION = ["--json", "Machine-readable output (stable schema)"];
+
+const COMMAND_SPECS = {
+  status: {
+    summary: "Full app, service and site state",
+    usage: "nodevan status [--json]",
+    options: [JSON_OPTION],
+    examples: ["nodevan status", "nodevan status --json"],
+  },
+  list: {
+    aliases: ["ls"],
+    summary: "List registered sites",
+    usage: "nodevan list [--json]",
+    options: [JSON_OPTION],
+    examples: ["nodevan list", "nodevan list --json"],
+  },
+  park: {
+    aliases: ["p"],
+    summary: "Register a project folder",
+    usage: "nodevan park [path] [options]",
+    details: [
+      "Defaults to the current folder. Nodevan inspects package.json to detect the framework, package manager and start command.",
+    ],
+    arguments: [["path", "Project folder (default: current directory)"]],
+    options: [
+      ["--domain <name>", "Use a custom .test domain"],
+      ["--name <name>", "Override the site name"],
+      ["--port <n>", "Pin the dev server port"],
+      ["--command <cmd>", "Override the start command"],
+      ["--start", "Start the dev server after parking"],
+      JSON_OPTION,
+    ],
+    examples: ["nodevan park ~/code/api --start", "nodevan park --domain shop.test"],
+  },
+  unpark: {
+    summary: "Remove a site",
+    usage: "nodevan unpark [path|name]",
+    details: ["Accepts a folder path, domain or site name. Defaults to the current folder."],
+    arguments: [["path|name", "Site to remove"]],
+    examples: ["nodevan unpark api.test"],
+  },
+  link: {
+    aliases: ["l"],
+    summary: "Park the current folder",
+    usage: "nodevan link [name]",
+    details: ["Shorthand for `nodevan park` on the current directory."],
+    arguments: [["name", "Optional custom site name"]],
+    examples: ["nodevan link", "nodevan link store-api"],
+  },
+  unlink: {
+    summary: "Remove a site",
+    usage: "nodevan unlink [path|name]",
+    details: ["Shorthand for `nodevan unpark`."],
+    arguments: [["path|name", "Site to remove (default: current folder)"]],
+  },
+  start: {
+    summary: "Start a site's dev server",
+    usage: "nodevan start <name>",
+    arguments: [["name", "Site domain or name"]],
+    examples: ["nodevan start api.test"],
+  },
+  stop: {
+    summary: "Stop a site's dev server",
+    usage: "nodevan stop <name>",
+    arguments: [["name", "Site domain or name"]],
+    examples: ["nodevan stop api.test"],
+  },
+  restart: {
+    summary: "Restart a site's dev server",
+    usage: "nodevan restart <name>",
+    arguments: [["name", "Site domain or name"]],
+    examples: ["nodevan restart api.test"],
+  },
+  edit: {
+    summary: "Change domain, port, name or command",
+    usage: "nodevan edit <name> [options]",
+    details: ["At least one of the options below is required."],
+    arguments: [["name", "Site domain or name"]],
+    options: [
+      ["--domain <name>", "New .test domain"],
+      ["--name <name>", "New site name"],
+      ["--port <n>", "New dev server port"],
+      ["--command <cmd>", "New start command"],
+    ],
+    examples: ["nodevan edit api.test --port 4200"],
+  },
+  editor: {
+    summary: "Open a site folder in your editor",
+    usage: "nodevan editor <name>",
+    arguments: [["name", "Site domain or name"]],
+    details: ["Uses settings.editor, falling back to VS Code and then VS Code Insiders."],
+    examples: ["nodevan editor api.test"],
+  },
+  expose: {
+    summary: "Share a site on your LAN",
+    usage: "nodevan expose <name>",
+    arguments: [["name", "Site domain or name"]],
+    details: [
+      "Adds an HTTPS listener on the LAN address for phone testing. Requires a LAN IP and a free expose port.",
+    ],
+    examples: ["nodevan expose api.test"],
+  },
+  unexpose: {
+    summary: "Stop sharing a site on your LAN",
+    usage: "nodevan unexpose <name>",
+    arguments: [["name", "Site domain or name"]],
+  },
+  tunnel: {
+    summary: "Open a public cloudflared quick tunnel",
+    usage: "nodevan tunnel <name>",
+    arguments: [["name", "Site domain or name"]],
+    details: [
+      "Downloads cloudflared on first use and waits for the public URL. Only one tunnel runs at a time.",
+    ],
+    examples: ["nodevan tunnel api.test"],
+  },
+  untunnel: {
+    summary: "Close a site's public tunnel",
+    usage: "nodevan untunnel <name>",
+    arguments: [["name", "Site domain or name"]],
+  },
+  logs: {
+    summary: "Stream or read site and service logs",
+    usage: "nodevan logs [name] [--follow] [--since <n>] [--limit <n>] [--json]",
+    arguments: [["name", "Site domain/name or service id (default: the only site)"]],
+    options: [
+      ["--follow, -f", "Keep printing new lines until interrupted"],
+      ["--since <n>", "Start after a log sequence number"],
+      ["--limit <n>", "Lines per page (default 200)"],
+      ["--json", "JSON entries (NDJSON with --follow)"],
+    ],
+    examples: ["nodevan logs api.test", "nodevan logs mailpit --follow"],
+  },
+  open: {
+    aliases: ["o"],
+    summary: "Show the app or open a site",
+    usage: "nodevan open [name]",
+    arguments: [["name", "Site to open in the browser (omit to show the popover)"]],
+    examples: ["nodevan open", "nodevan open api.test"],
+  },
+  sites: {
+    summary: "Grouped site commands",
+    usage: "nodevan sites <action> [options]",
+    details: ["Each action mirrors a top-level command, e.g. `nodevan sites add` == `nodevan park`."],
+    actions: {
+      list: { use: "list", aliases: ["ls"], usage: "nodevan sites list [--json]" },
+      add: {
+        use: "park",
+        summary: "Register a project folder",
+        usage: "nodevan sites add [path] [options]",
+        examples: ["nodevan sites add ~/code/api --start"],
+      },
+      remove: {
+        use: "unpark",
+        aliases: ["rm"],
+        summary: "Remove a site",
+        usage: "nodevan sites remove [path|name]",
+        examples: ["nodevan sites remove api.test"],
+      },
+      edit: {
+        use: "edit",
+        aliases: ["update"],
+        usage: "nodevan sites edit <name> [options]",
+        examples: ["nodevan sites edit api.test --port 4200"],
+      },
+      editor: { use: "editor", usage: "nodevan sites editor <name>" },
+      start: { use: "start", usage: "nodevan sites start <name>" },
+      stop: { use: "stop", usage: "nodevan sites stop <name>" },
+      restart: { use: "restart", usage: "nodevan sites restart <name>" },
+      logs: { use: "logs", usage: "nodevan sites logs <name> [--follow]" },
+      inspect: {
+        summary: "Inspect a folder without registering it",
+        usage: "nodevan sites inspect [path]",
+        details: ["Detects name, framework, package manager and suggested domain."],
+        arguments: [["path", "Project folder (default: current directory)"]],
+        options: [JSON_OPTION],
+        examples: ["nodevan sites inspect ~/code/api"],
+      },
+    },
+  },
+  doctor: {
+    summary: "Diagnostics for agents and support",
+    usage: "nodevan doctor [--json]",
+    options: [JSON_OPTION],
+    details: ["Reports the socket, data folder, binaries, DNS responder and port availability. Works while the app is closed."],
+    examples: ["nodevan doctor --json"],
+  },
+  trust: {
+    summary: "Install the local CA in the keychain",
+    usage: "nodevan trust",
+    details: ["May prompt for administrator access."],
+  },
+  dns: {
+    summary: "Manage /etc/resolver/test",
+    usage: "nodevan dns <install|remove|restart>",
+    actions: {
+      install: { summary: "Install the .test resolver", usage: "nodevan dns install" },
+      remove: { summary: "Remove the .test resolver", usage: "nodevan dns remove" },
+      restart: { summary: "Restart the DNS responder", usage: "nodevan dns restart" },
+    },
+  },
+  app: {
+    summary: "Control the app itself",
+    usage: "nodevan app <action>",
+    actions: {
+      status: { summary: "Report whether the app is running", usage: "nodevan app status [--json]" },
+      start: { summary: "Launch the app and wait for the socket", usage: "nodevan app start" },
+      stop: { summary: "Quit the app", usage: "nodevan app stop" },
+      restart: { summary: "Restart the app", usage: "nodevan app restart" },
+      show: { summary: "Show the popover", usage: "nodevan app show" },
+      quit: { summary: "Ask the app to quit", usage: "nodevan app quit" },
+    },
+  },
+  services: {
+    summary: "Control Caddy, Mailpit and MySQL",
+    usage: "nodevan services <action>",
+    actions: {
+      list: { aliases: ["ls"], summary: "List service status", usage: "nodevan services list [--json]", options: [JSON_OPTION] },
+      start: {
+        summary: "Start a service",
+        usage: "nodevan services start <id>",
+        arguments: [["id", "caddy, mailpit or mysql"]],
+      },
+      stop: {
+        summary: "Stop a service",
+        usage: "nodevan services stop <id>",
+        arguments: [["id", "caddy, mailpit or mysql"]],
+      },
+      restart: {
+        summary: "Restart a service",
+        usage: "nodevan services restart <id>",
+        arguments: [["id", "caddy, mailpit or mysql"]],
+      },
+      logs: {
+        use: "logs",
+        summary: "Read or follow service logs",
+        usage: "nodevan services logs <id> [--follow]",
+        arguments: [["id", "caddy, mailpit or mysql"]],
+        details: ["Fails when the name belongs to a site; use `nodevan logs <site>` instead."],
+      },
+    },
+  },
+  secure: {
+    summary: "Not implemented yet (secure)",
+    usage: "nodevan secure [name]",
+    details: ["Returns an `unsupported` error (exit 6) until the backend feature exists."],
+  },
+  unsecure: {
+    summary: "Not implemented yet (unsecure)",
+    usage: "nodevan unsecure [name]",
+    details: ["Returns an `unsupported` error (exit 6) until the backend feature exists."],
+  },
+  isolate: {
+    summary: "Not implemented yet (isolate)",
+    usage: "nodevan isolate [name]",
+    details: ["Returns an `unsupported` error (exit 6) until the backend feature exists."],
+  },
+  use: {
+    summary: "Not implemented yet (use)",
+    usage: "nodevan use <version>",
+    details: ["Returns an `unsupported` error (exit 6) until the backend feature exists."],
+  },
+  version: {
+    summary: "Print the version",
+    usage: "nodevan version",
+    details: ["`nodevan --version` prints the bare version number."],
+  },
+  help: {
+    summary: "Show help for a command",
+    usage: "nodevan help [command]",
+    arguments: [["command", "Command or group, e.g. `sites add`"]],
+    details: ["`nodevan <command> --help` prints the same output."],
+    examples: ["nodevan help", "nodevan help sites add", "nodevan logs --help"],
+  },
+};
+
+function row(label, summary) {
+  console.log(`  ${label.padEnd(34)}${summary}`);
+}
+
+function printOverview() {
   console.log(HELP_BANNER);
   console.log(`${c.bold("Usage")}  nodevan <command> [options]`);
   console.log(`${c.dim("Alias")}  nvan`);
   console.log("");
   console.log(c.bold("Sites"));
-  console.log("  list, ls                     List registered sites");
-  console.log("  park [path]                  Register a project (alias: p)");
-  console.log("  unpark [path|name]           Remove a site");
-  console.log("  link [name]                  Park the current folder (alias: l)");
-  console.log("  unlink [name]                Remove a site");
-  console.log("  start|stop|restart <name>    Control a dev server");
-  console.log("  edit <name>                  Change domain, port, name or command");
-  console.log("  editor <name>                Open a site folder in your editor");
-  console.log("  expose|unexpose <name>       Share a site on your LAN (phone testing)");
-  console.log("  tunnel|untunnel <name>       Open a public cloudflared quick tunnel");
-  console.log("  logs <name> [--follow]       Stream or read site logs");
-  console.log("  open [name]                  Show the app or open a site (alias: o)");
+  row("list, ls", "List registered sites");
+  row("park, p [path]", "Register a project folder");
+  row("unpark [path|name]", "Remove a site");
+  row("link, l [name]", "Park the current folder");
+  row("unlink [name]", "Remove a site");
+  row("start <name>", "Start a dev server");
+  row("stop <name>", "Stop a dev server");
+  row("restart <name>", "Restart a dev server");
+  row("edit <name>", "Change domain, port, name or command");
+  row("editor <name>", "Open a site folder in your editor");
+  row("expose|unexpose <name>", "Share a site on your LAN (phone testing)");
+  row("tunnel|untunnel <name>", "Open a public cloudflared quick tunnel");
+  row("logs <name> [--follow]", "Stream or read site logs");
+  row("open, o [name]", "Show the app or open a site");
+  row("sites <action>", "Grouped site commands (sites list, sites add, …)");
   console.log("");
   console.log(c.bold("Services"));
-  console.log("  status [--json]              Full app, service and site state");
-  console.log("  services list");
-  console.log("  services start|stop|restart <caddy|mailpit|mysql>");
-  console.log("  services logs <id> [--follow]");
+  row("status [--json]", "Full app, service and site state");
+  row("services list [--json]", "List Caddy, Mailpit and MySQL");
+  row("services start|stop|restart <id>", "Control a service");
+  row("services logs <id> [--follow]", "Read or follow service logs");
   console.log("");
   console.log(c.bold("App & environment"));
-  console.log("  doctor [--json]              Diagnostics for agents and support");
-  console.log("  trust                        Install the local CA in the keychain");
-  console.log("  dns install|remove|restart   Manage /etc/resolver/test");
-  console.log("  app start|stop|restart|show|quit");
-  console.log("  version                      Print the version");
+  row("doctor [--json]", "Diagnostics for agents and support");
+  row("trust", "Install the local CA in the keychain");
+  row("dns install|remove|restart", "Manage /etc/resolver/test");
+  row("app start|stop|restart|show|quit", "Control the app itself");
+  row("version", "Print the version");
+  row("help [command]", "Show help for a command");
   console.log("");
   console.log(c.bold("Options"));
-  console.log("  --json                       Machine-readable output (stable schema)");
-  console.log("  --follow, -f                 Follow logs");
-  console.log("  --start                      Start a site after parking it");
-  console.log("  --port <n> --domain <name> --name <name> --command <cmd>");
-  console.log("  --socket <path>              Override the control socket");
-  console.log("  --timeout <ms>               Request timeout");
+  row("--json", "Machine-readable output (stable schema)");
+  row("--follow, -f", "Follow logs");
+  row("--start", "Start a site after parking it");
+  row("--port <n> --domain <name> --name <name> --command <cmd>", "");
+  row("--socket <path>", "Override the control socket");
+  row("--timeout <ms>", "Request timeout");
   console.log("");
+  console.log(c.dim("Run `nodevan <command> --help` or `nodevan help <command>` for details."));
   console.log(c.dim("Exit codes: 0 ok · 2 usage · 3 app unreachable · 4 not found · 5 operation failed · 6 unsupported"));
+}
+
+function specOf(spec) {
+  if (!spec.use) return spec;
+  const { aliases: _aliases, examples: _examples, ...base } = COMMAND_SPECS[spec.use];
+  return { ...base, ...spec };
+}
+
+function printCommandHelp(spec, path) {
+  const resolved = specOf(spec);
+  const name = `nodevan ${path.join(" ")}`;
+  console.log(c.bold(name));
+  if (resolved.summary) console.log(`  ${resolved.summary}`);
+  console.log("");
+  console.log(c.bold("Usage"));
+  console.log(`  ${resolved.usage ?? name}`);
+  for (const line of resolved.details ?? []) {
+    console.log("");
+    console.log(`  ${c.dim(line)}`);
+  }
+  if (resolved.arguments?.length) {
+    console.log("");
+    console.log(c.bold("Arguments"));
+    for (const [label, text] of resolved.arguments) console.log(`  ${label.padEnd(18)}${text}`);
+  }
+  if (resolved.options?.length) {
+    console.log("");
+    console.log(c.bold("Options"));
+    for (const [label, text] of resolved.options) console.log(`  ${label.padEnd(18)}${text}`);
+  }
+  if (resolved.actions) {
+    console.log("");
+    console.log(c.bold("Actions"));
+    for (const [key, action] of Object.entries(resolved.actions)) {
+      const merged = specOf(action);
+      const label = [key, ...(merged.aliases ?? [])].join(", ");
+      console.log(`  ${label.padEnd(18)}${merged.summary ?? ""}`);
+    }
+    console.log("");
+    console.log(c.dim(`Run \`nodevan ${path.join(" ")} <action> --help\` for details about one action.`));
+  }
+  if (resolved.examples?.length) {
+    console.log("");
+    console.log(c.bold("Examples"));
+    for (const example of resolved.examples) console.log(`  ${example}`);
+  }
+  if (!resolved.actions) {
+    console.log("");
+    console.log(c.dim("Global options: --json --socket <path> --timeout <ms>"));
+    console.log(c.dim("Run `nodevan help` for all commands."));
+  }
+}
+
+function editDistance(a, b) {
+  const rows = Array.from({ length: a.length + 1 }, (_, index) => [index]);
+  for (let j = 1; j <= b.length; j += 1) rows[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      rows[i][j] = Math.min(
+        rows[i - 1][j] + 1,
+        rows[i][j - 1] + 1,
+        rows[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return rows[a.length][b.length];
+}
+
+function suggestSuffix(word, candidates) {
+  let best = null;
+  let bestScore = word.length <= 4 ? 2 : 3;
+  for (const candidate of candidates) {
+    const score = editDistance(word.toLowerCase(), candidate.toLowerCase());
+    if (score < bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return best ? ` Did you mean '${best}'?` : "";
+}
+
+function resolveSpec(tokens) {
+  let table = COMMAND_SPECS;
+  let spec = null;
+  const matched = [];
+  for (const token of tokens) {
+    const key = Object.keys(table).find(
+      (candidate) => candidate === token || (table[candidate].aliases ?? []).includes(token),
+    );
+    if (!key) break;
+    spec = table[key];
+    matched.push(key);
+    if (!spec.actions) break;
+    table = spec.actions;
+  }
+  return { spec, matched };
+}
+
+function printHelp(tokens) {
+  if (tokens.length === 0) {
+    printOverview();
+    return;
+  }
+  const { spec, matched } = resolveSpec(tokens);
+  const path = matched.join(" ");
+  if (!spec) {
+    throw new CliError(
+      "usage",
+      `Unknown command '${tokens[0]}'.${suggestSuffix(tokens[0], Object.keys(COMMAND_SPECS))} Run \`nodevan help\` for the command list.`,
+      2,
+    );
+  }
+  const extra = tokens.slice(matched.length);
+  if (extra.length > 0 && spec.actions) {
+    throw new CliError(
+      "usage",
+      `Unknown ${path} action '${extra[0]}'.${suggestSuffix(extra[0], Object.keys(spec.actions))} Run \`nodevan ${path} --help\`.`,
+      2,
+    );
+  }
+  printCommandHelp(spec, matched);
 }
 
 function appCandidates() {
@@ -262,8 +671,11 @@ function printJson(value) {
   console.log(JSON.stringify(value, null, 2));
 }
 
-function check(value, message) {
-  if (!value) throw new CliError("usage", message, 2);
+function check(value, message, topic) {
+  if (!value) {
+    const hint = topic ? ` Run \`nodevan ${topic} --help\` for usage.` : "";
+    throw new CliError("usage", `${message}${hint}`, 2);
+  }
   return value;
 }
 
@@ -350,7 +762,11 @@ async function resolveLogSource(key) {
     if (view.sites.length === 1) {
       return { source: "site", id: view.sites[0].id, label: view.sites[0].domain };
     }
-    throw new CliError("usage", "Specify a site or service name for logs.", 2);
+    throw new CliError(
+      "usage",
+      "Specify a site or service name for logs. Run `nodevan logs --help` for usage.",
+      2,
+    );
   }
   const normalized = key.toLowerCase();
   const site = view.sites.find(
@@ -437,18 +853,25 @@ async function main() {
     console.log(VERSION);
     return;
   }
-  if (flags.help || positional.length === 0) {
-    help();
+
+  const command = positional[0];
+
+  if (flags.help) {
+    printHelp(command === "help" ? positional.slice(1) : positional);
+    return;
+  }
+  if (!command) {
+    printOverview();
+    return;
+  }
+  if (command === "help") {
+    printHelp(positional.slice(1));
     return;
   }
 
-  const command = positional[0];
   const rest = positional.slice(1);
 
   switch (command) {
-    case "help":
-      help();
-      return;
     case "version":
       console.log(`Nodevan ${VERSION}`);
       return;
@@ -489,12 +912,12 @@ async function main() {
         return;
       }
       if (action === "edit" || action === "update") {
-        const key = check(rest[1], "sites edit requires a site name.");
+        const key = check(rest[1], "sites edit requires a site name.", "sites edit");
         await editSite(key);
         return;
       }
       if (["start", "stop", "restart"].includes(action)) {
-        const key = check(rest[1], `sites ${action} requires a site name.`);
+        const key = check(rest[1], `sites ${action} requires a site name.`, `sites ${action}`);
         const result = await request(`sites.${action}`, { id: key });
         if (flags.json) printJson(result);
         else console.log(`${c.green(action)} ${result.site.domain} (${result.site.status})`);
@@ -511,7 +934,11 @@ async function main() {
         else console.log(`${result.name}  ${result.framework}  ${result.packageManager}  ${result.domain}`);
         return;
       }
-      throw new CliError("usage", `Unknown sites action '${action}'.`, 2);
+      throw new CliError(
+        "usage",
+        `Unknown sites action '${action}'.${suggestSuffix(action, Object.keys(COMMAND_SPECS.sites.actions))} Run \`nodevan sites --help\`.`,
+        2,
+      );
     }
     case "services": {
       const action = section(rest[0]);
@@ -521,17 +948,8 @@ async function main() {
         else printServiceList(services);
         return;
       }
-      if (action === "editor") {
-        await openEditor(rest[1]);
-        return;
-      }
-      if (action === "edit" || action === "update") {
-        const key = check(rest[1], "sites edit requires a site name.");
-        await editSite(key);
-        return;
-      }
       if (["start", "stop", "restart"].includes(action)) {
-        const id = check(rest[1], `services ${action} requires an id.`);
+        const id = check(rest[1], `services ${action} requires an id.`, `services ${action}`);
         const result = await request(`services.${action}`, { id });
         if (flags.json) printJson(result);
         else console.log(`${c.green(action)} ${result.id} (${result.status})`);
@@ -541,7 +959,11 @@ async function main() {
         await logs(rest[1], "service");
         return;
       }
-      throw new CliError("usage", `Unknown services action '${action}'.`, 2);
+      throw new CliError(
+        "usage",
+        `Unknown services action '${action}'.${suggestSuffix(action, Object.keys(COMMAND_SPECS.services.actions))} Run \`nodevan services --help\`.`,
+        2,
+      );
     }
     case "logs":
       await logs(rest[0]);
@@ -581,7 +1003,7 @@ async function main() {
     case "start":
     case "stop":
     case "restart": {
-      const key = check(rest[0], `${command} requires a site name.`);
+      const key = check(rest[0], `${command} requires a site name.`, command);
       const result = await request(`sites.${command}`, { id: key });
       if (flags.json) printJson(result);
       else console.log(`${c.green(command)} ${result.site.domain} (${result.site.status})`);
@@ -612,7 +1034,11 @@ async function main() {
     case "dns": {
       const action = section(rest[0]);
       if (!["install", "remove", "restart"].includes(action)) {
-        throw new CliError("usage", "dns requires install, remove, or restart.", 2);
+        throw new CliError(
+          "usage",
+          `dns requires install, remove, or restart.${suggestSuffix(action, Object.keys(COMMAND_SPECS.dns.actions))} Run \`nodevan dns --help\`.`,
+          2,
+        );
       }
       const method =
         action === "install"
@@ -701,10 +1127,18 @@ async function main() {
         else console.log("Nodevan quitting.");
         return;
       }
-      throw new CliError("usage", `Unknown app action '${action}'.`, 2);
+      throw new CliError(
+        "usage",
+        `Unknown app action '${action}'.${suggestSuffix(action, Object.keys(COMMAND_SPECS.app.actions))} Run \`nodevan app --help\`.`,
+        2,
+      );
     }
     default:
-      throw new CliError("usage", `Unknown command '${command}'. Run \`nodevan help\`.`, 2);
+      throw new CliError(
+        "usage",
+        `Unknown command '${command}'.${suggestSuffix(command, Object.keys(COMMAND_SPECS))} Run \`nodevan help\` for the command list.`,
+        2,
+      );
   }
 }
 
@@ -732,7 +1166,8 @@ async function park(explicitPath, domain, forcedName) {
 }
 
 async function exposeSite(key, enabled) {
-  const target = check(key, `${enabled ? "expose" : "unexpose"} requires a site name.`);
+  const topic = enabled ? "expose" : "unexpose";
+  const target = check(key, `${topic} requires a site name.`, topic);
   const result = await request("sites.expose", { id: target, enabled });
   if (flags.json) printJson(result);
   else if (!enabled) console.log(`${c.green("hidden")} ${result.site.domain}`);
@@ -741,7 +1176,8 @@ async function exposeSite(key, enabled) {
 }
 
 async function tunnelSite(key, enabled) {
-  const target = check(key, `${enabled ? "tunnel" : "untunnel"} requires a site name.`);
+  const topic = enabled ? "tunnel" : "untunnel";
+  const target = check(key, `${topic} requires a site name.`, topic);
   const result = await request("sites.tunnel", { id: target, enabled });
   if (!enabled) {
     if (flags.json) printJson(result);
@@ -771,14 +1207,14 @@ async function tunnelSite(key, enabled) {
 }
 
 async function openEditor(key) {
-  const target = check(key, "editor requires a site name.");
+  const target = check(key, "editor requires a site name.", "editor");
   const result = await request("open.editor", { id: target });
   if (flags.json) printJson(result);
   else console.log(`${c.green("opened")} ${result.opened}  ${c.dim(`in ${result.editor}`)}`);
 }
 
 async function editSite(key) {
-  const target = check(key, "edit requires a site name.");
+  const target = check(key, "edit requires a site name.", "edit");
   const params = { id: target };
   if (options.domain) params.domain = options.domain;
   if (options.name) params.name = options.name;
@@ -787,7 +1223,7 @@ async function editSite(key) {
   if (Object.keys(params).length === 1) {
     throw new CliError(
       "usage",
-      "edit needs at least one of --domain, --port, --name or --command.",
+      "edit needs at least one of --domain, --port, --name or --command. Run `nodevan edit --help` for usage.",
       2,
     );
   }

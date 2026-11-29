@@ -281,6 +281,19 @@ nodevan app quit
 Aliases: `p` → `park`, `l` → `link`, `ls` → `list`, `o` → `open`, plus
 `unpark`/`unlink`.
 
+Every command has its own help page, so agents can inspect one command without
+reading the whole overview:
+
+```bash
+nodevan help
+nodevan help sites add
+nodevan list --help
+nodevan sites add --help
+```
+
+`--help` works before or after the command and never contacts the app. Unknown
+commands and actions exit `2` and suggest the closest match.
+
 ### JSON and exit codes
 
 `--json` prints the command result directly on stdout and errors as:
