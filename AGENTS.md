@@ -88,18 +88,19 @@ Build the steps by hand only when the script itself is broken.
   process spawn so Vite accepts `.test` hosts.
 - The Caddyfile is generated from running sites and reloaded through
   `http://127.0.0.1:2019/load`. Apply it after every site start/stop change.
-- HMR: `sites.rs` detects an extra **loopback** listening port (`127.0.0.1` or
-  `::1`; Vite on `localhost` binds `[::1]`) in the site's process group. Only
-  `::1` is bridged — Caddy cannot take `127.0.0.1:<port>` when the dev server
-  already owns that exact address, so those sites log "not bridged" and no HMR
-  listener is added instead of failing the reload. `build_caddyfile` then adds
-  an HTTPS listener on `https://<domain>:<hmr>` bound
-  to 127.0.0.1 and, for the exposed site, on `https://<lan-ip>:<hmr>` bound to the
-  LAN IP. Both proxy to `localhost:<hmr>`. Wildcard/LAN listeners belong to the
-  project's own API or tooling and must not be bridged; the site port itself is
-  skipped because Caddy already serves HMR there, and readiness probes both
-  loopback families so an IPv6-only dev server still counts as running. Because
-  the dev server keeps ::1, DNS intentionally answers A only (no AAAA) so browsers
+- HMR: `sites.rs` asks the dev server itself. Once the site port answers, it
+  fetches `/@vite/client` and reads `const hmrPort = …;`: `null` means HMR uses
+  the page origin and Caddy already proxies it; a number means a separate HMR
+  server (Vite middleware mode). Listener addresses are not used, because Vite 8
+  binds that WebSocket on the **wildcard** address where Caddy cannot take the
+  same port, and project APIs also sit on extra wildcard ports. `build_caddyfile`
+  keeps everything on the site origin: it replaces `/@vite/client` with a shim
+  that re-dials the page origin (the real client is proxied through
+  `?nodevan=direct`), and routes the `vite-hmr`/`vite-ping` WebSocket protocols
+  to `localhost:<hmr>`. The same routes are added to the exposed site's LAN
+  listener. No extra Caddy listener or certificate is created, so HMR cannot fail
+  the reload. Readiness probes both loopback families so an IPv6-only dev server
+  still counts as running. DNS intentionally answers A only (no AAAA) so browsers
   use 127.0.0.1 for `.test`. Sites auto-start oldest-first for a stable port.
 - All Caddy upstreams (`.test` routes, expose, HMR bridges) use `localhost:<port>`
   rather than `127.0.0.1` — Vite started with the default host listens on `[::1]`

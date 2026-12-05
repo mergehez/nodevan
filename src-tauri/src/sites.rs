@@ -735,27 +735,46 @@ where
     });
 }
 
-/// A dev server's HMR port listens on loopback (`localhost` resolves to `[::1]`
-/// on macOS, `--host` variants still accept loopback). Wildcard or LAN
-/// listeners belong to the project's own API, database or other tooling, so
-/// bridging them would hijack a port the site does not own. The site port is
-/// skipped because Caddy already serves HMR there.
-/// Caddy can only take the loopback address the dev server does *not* hold.
-/// `::1` is bridgeable (Caddy binds 127.0.0.1); `127.0.0.1` is not.
-fn is_bridgeable_hmr(address: &str) -> bool {
-    address == "::1"
+/// What the Vite dev client served at `/@vite/client` dials for HMR.
+#[derive(Debug, PartialEq, Eq)]
+enum ViteHmr {
+    /// The client reuses the page origin; Caddy already proxies that socket.
+    SameOrigin,
+    /// The client dials a dedicated HMR port (Vite middleware mode).
+    Port(u16),
+    /// The dev server did not answer with a Vite client.
+    Unknown,
 }
 
-fn is_loopback_listener(address: &str, candidate: u16, site_port: u16) -> bool {
-    candidate != site_port && matches!(address, "127.0.0.1" | "::1")
+fn parse_vite_hmr_port(client: &str) -> ViteHmr {
+    let Some(start) = client.find("const hmrPort = ") else {
+        return ViteHmr::Unknown;
+    };
+    let rest = &client[start + "const hmrPort = ".len()..];
+    let Some(end) = rest.find(';') else {
+        return ViteHmr::Unknown;
+    };
+    let value = rest[..end].trim();
+    if value == "null" {
+        return ViteHmr::SameOrigin;
+    }
+    match value.parse::<u16>() {
+        Ok(port) => ViteHmr::Port(port),
+        Err(_) => ViteHmr::Unknown,
+    }
 }
 
-/// Watches the site's process group for an extra listening port (Vite's HMR
-/// server) and exposes it through Caddy on the site's own domain so HTTPS pages
-/// can reach it without project changes.
+/// Asks the dev server itself which port its HMR client dials. Listener
+/// addresses are not enough: Vite middleware mode binds its HMR WebSocket on
+/// the wildcard address, where Caddy cannot take the same port, and project
+/// APIs also live on extra wildcard ports. The served client is authoritative.
+///
+/// Caddy exposes HMR on the site's own origin and rewrites the client's port
+/// (see `build_caddyfile`), so no extra listener is needed.
 fn spawn_hmr_detector(state: AppState, id: String, generation: u64, port: u16, pid: u32) {
     tauri::async_runtime::spawn(async move {
         let started = std::time::Instant::now();
+        let mut ready_at: Option<Instant> = None;
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
             let alive = {
@@ -772,59 +791,71 @@ fn spawn_hmr_detector(state: AppState, id: String, generation: u64, port: u16, p
             if !alive {
                 return;
             }
-            let listeners = support::group_listening_ports(pid);
-            let candidates: Vec<u16> = listeners
-                .iter()
-                .filter(|(address, candidate)| is_loopback_listener(address, *candidate, port))
-                .filter(|(address, _)| is_bridgeable_hmr(address))
-                .map(|(_, candidate)| *candidate)
-                .collect();
-            let chosen = candidates.first().copied();
+            if ready_at.is_none() {
+                if support::port_open(port) {
+                    ready_at = Some(Instant::now());
+                } else if started.elapsed() > Duration::from_secs(60) {
+                    return;
+                } else {
+                    continue;
+                }
+            }
+            let ready_for = ready_at.unwrap_or(started).elapsed();
+            let current = state.inner.lock().sites.get(&id).and_then(|r| r.hmr_port);
+            let found = support::http_get_local(port, "/@vite/client")
+                .as_deref()
+                .map(parse_vite_hmr_port)
+                .unwrap_or(ViteHmr::Unknown);
+            let hmr = match found {
+                ViteHmr::SameOrigin => None,
+                ViteHmr::Port(hmr) if hmr != port => {
+                    let listening = support::group_listening_ports(pid)
+                        .iter()
+                        .any(|(_, candidate)| *candidate == hmr);
+                    if !listening {
+                        if ready_for > Duration::from_secs(20) {
+                            return;
+                        }
+                        continue;
+                    }
+                    Some(hmr)
+                }
+                // A dedicated port equal to the site port needs no bridge.
+                ViteHmr::Port(_) => None,
+                _ => {
+                    if ready_for > Duration::from_secs(20) {
+                        if current.is_some() {
+                            if let Some(runtime) = state.inner.lock().sites.get_mut(&id) {
+                                runtime.hmr_port = None;
+                            }
+                            let _ = services::apply_caddy(&state).await;
+                            state.emit();
+                        }
+                        return;
+                    }
+                    continue;
+                }
+            };
 
-            if chosen.is_none()
-                && listeners.iter().any(|(address, candidate)| {
-                    is_loopback_listener(address, *candidate, port) && address == "127.0.0.1"
-                })
-            {
-                state.push_site_log(
-                    &id,
-                    "system",
-                    "Live reload not bridged: Vite HMR listens on 127.0.0.1 (expected ::1).",
-                );
+            if hmr == current {
                 return;
             }
-            let current = state.inner.lock().sites.get(&id).and_then(|r| r.hmr_port);
-
-            if let Some(hmr) = chosen {
-                if current == Some(hmr) {
+            {
+                let mut inner = state.inner.lock();
+                let Some(runtime) = inner.sites.get_mut(&id) else {
+                    return;
+                };
+                if runtime.generation != generation {
                     return;
                 }
-                {
-                    let mut inner = state.inner.lock();
-                    let Some(runtime) = inner.sites.get_mut(&id) else {
-                        return;
-                    };
-                    if runtime.generation != generation {
-                        return;
-                    }
-                    runtime.hmr_port = Some(hmr);
-                }
+                runtime.hmr_port = hmr;
+            }
+            if let Some(hmr) = hmr {
                 state.push_site_log(&id, "system", format!("Live reload bridged on port {hmr}."));
-                let _ = services::apply_caddy(&state).await;
-                state.emit();
-                return;
             }
-
-            if started.elapsed() > Duration::from_secs(15) {
-                if current.is_some() {
-                    if let Some(runtime) = state.inner.lock().sites.get_mut(&id) {
-                        runtime.hmr_port = None;
-                    }
-                    let _ = services::apply_caddy(&state).await;
-                    state.emit();
-                }
-                return;
-            }
+            let _ = services::apply_caddy(&state).await;
+            state.emit();
+            return;
         }
     });
 }
@@ -1121,20 +1152,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_loopback_ports_are_hmr() {
-        // Vite on `localhost` binds `[::1]`; only that is bridgeable.
-        assert!(is_loopback_listener("::1", 9005, 9004));
-        assert!(is_loopback_listener("127.0.0.1", 24678, 9004));
-        assert!(is_bridgeable_hmr("::1"));
-        // Caddy cannot bind 127.0.0.1 when the dev server already owns it.
-        assert!(!is_bridgeable_hmr("127.0.0.1"));
-        // The site port is already served by Caddy.
-        assert!(!is_loopback_listener("::1", 9004, 9004));
-        // A project API on a wildcard/LAN address is not an HMR server.
-        assert!(!is_loopback_listener("*", 9094, 9004));
-        assert!(!is_loopback_listener("0.0.0.0", 9094, 9004));
-        assert!(!is_loopback_listener("::", 9094, 9004));
-        assert!(!is_loopback_listener("192.168.1.42", 9094, 9004));
+    fn parses_the_vite_hmr_client() {
+        // Vite middleware mode: the client dials a dedicated port that may be
+        // bound to the wildcard address (Caddy cannot reuse that port).
+        assert_eq!(
+            parse_vite_hmr_port("const hmrPort = 62343;\nconst socketHost = ..."),
+            ViteHmr::Port(62343)
+        );
+        // Same-origin HMR: Caddy already proxies the page origin's WebSocket.
+        assert_eq!(
+            parse_vite_hmr_port("const hmrPort = null;\nconst socketHost = ..."),
+            ViteHmr::SameOrigin
+        );
+        assert_eq!(
+            parse_vite_hmr_port("<html>not vite</html>"),
+            ViteHmr::Unknown
+        );
+        assert_eq!(parse_vite_hmr_port("const hmrPort = ;"), ViteHmr::Unknown);
     }
 
     #[test]

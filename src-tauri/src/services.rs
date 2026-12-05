@@ -395,9 +395,17 @@ pub fn build_caddyfile(
     // (Node 17+ prefers IPv6), while others bind `127.0.0.1` or the wildcard.
     // `localhost` makes Caddy dial both families instead of hard-coding one.
     for site in sites {
+        let hmr = site_hmr_port(site, hmr_ports);
         out.push_str(&format!(
-            "\nhttps://{} {{\n\ttls internal\n\troute {{\n{}\t\treverse_proxy localhost:{}\n\t}}\n}}\n",
-            site.domain, LOCAL_GUARD, site.port
+            "\nhttps://{} {{\n\ttls internal\n\troute {{\n{}",
+            site.domain, LOCAL_GUARD
+        ));
+        if let Some(hmr) = hmr {
+            push_hmr_routes(&mut out, hmr);
+        }
+        out.push_str(&format!(
+            "\t\treverse_proxy localhost:{}\n\t}}\n}}\n",
+            site.port
         ));
         let redirect = if settings.https_port == 443 {
             format!("https://{}{{uri}}", site.domain)
@@ -410,43 +418,92 @@ pub fn build_caddyfile(
         ));
     }
 
-    // Vite's HMR server listens on its own port. Bridge it through the site's
-    // own HTTPS origin (same host, extra port) so secure-context pages can
-    // connect without touching the project's vite.config.
-    if lan_ip.is_some() {
-        for site in sites {
-            let Some(hmr) = hmr_ports.get(&site.id).copied() else {
-                continue;
-            };
-            if hmr == site.port {
-                continue;
-            }
-            out.push_str(&format!(
-                "\nhttps://{}:{} {{\n\tbind 127.0.0.1\n\ttls internal\n\treverse_proxy localhost:{hmr}\n}}\n",
-                site.domain, hmr
-            ));
-        }
-    }
-
     // LAN sharing for phone testing: HTTPS with Caddy's internal CA so the
     // page is a secure context, and no loopback guard. Only one site at a time.
     if let (Some(site), Some(ip)) = (sites.iter().find(|site| site.exposed), lan_ip) {
+        let hmr = site_hmr_port(site, hmr_ports);
         out.push_str(&format!(
-            "\nhttps://{ip}:{} {{\n\tbind {ip}\n\ttls internal\n\treverse_proxy localhost:{}\n}}\n",
-            settings.expose_port, site.port
+            "\nhttps://{ip}:{} {{\n\tbind {ip}\n\ttls internal\n\troute {{\n",
+            settings.expose_port
         ));
-        // The phone's HMR client dials <page-host>:<hmr-port>, so bridge the
-        // HMR server on the LAN address too. With the Nodevan CA installed the
-        // websocket handshake is trusted.
-        if let Some(hmr) = hmr_ports.get(&site.id).copied() {
-            if hmr != site.port {
-                out.push_str(&format!(
-                    "\nhttps://{ip}:{hmr} {{\n\tbind {ip}\n\ttls internal\n\treverse_proxy localhost:{hmr}\n}}\n"
-                ));
-            }
+        if let Some(hmr) = hmr {
+            push_hmr_routes(&mut out, hmr);
         }
+        out.push_str(&format!(
+            "\t\treverse_proxy localhost:{}\n\t}}\n}}\n",
+            site.port
+        ));
     }
     out
+}
+
+/// The dev server's dedicated HMR port, or `None` when the client already uses
+/// the page origin.
+fn site_hmr_port(
+    site: &SiteConfig,
+    hmr_ports: &std::collections::HashMap<String, u16>,
+) -> Option<u16> {
+    hmr_ports
+        .get(&site.id)
+        .copied()
+        .filter(|hmr| *hmr != site.port)
+}
+
+/// Bridges Vite's HMR WebSocket through the site's own origin.
+///
+/// Vite middleware mode binds its HMR server to the wildcard address, so Caddy
+/// cannot take that port. Instead the client is replaced by a tiny shim that
+/// dials the page origin, and Caddy routes the WebSocket protocols Vite uses to
+/// the HMR port. Works on `.test` domains and on the LAN expose listener.
+fn push_hmr_routes(out: &mut String, hmr: u16) {
+    out.push_str(&format!(
+        "\t\t@nodevan_hmr header_regexp nodevan_hmr Sec-WebSocket-Protocol ^vite-(hmr|ping)$\n\
+\t\treverse_proxy @nodevan_hmr localhost:{hmr}\n\
+\t\t@nodevan_vite_client {{\n\
+\t\t\tpath_regexp nodevan_vite_client ^(.*/)?@vite/client$\n\
+\t\t\tnot {{\n\
+\t\t\t\tquery nodevan=direct\n\
+\t\t\t}}\n\
+\t\t}}\n\
+\t\theader @nodevan_vite_client {{\n\
+\t\t\tContent-Type \"text/javascript\"\n\
+\t\t\tCache-Control \"no-cache\"\n\
+\t\t}}\n\
+\t\trespond @nodevan_vite_client <<NODEVAN_HMR\n\
+{}\
+NODEVAN_HMR\n",
+        hmr_shim(hmr)
+    ));
+}
+
+/// Replaces the Vite HMR client with a shim that keeps the WebSocket on the
+/// page's origin. The real client is fetched by appending `nodevan=direct`,
+/// which Caddy proxies to the dev server instead of serving this shim again.
+fn hmr_shim(hmr: u16) -> String {
+    const SHIM: &str = r#"const NativeWebSocket = window.WebSocket;
+const wsOrigin = (location.protocol === "https:" ? "wss://" : "ws://") + location.host;
+const dial = ":__HMR__";
+window.WebSocket = class NodevanWebSocket extends NativeWebSocket {
+  constructor(url, protocols) {
+    if (typeof url === "string" && url.indexOf(dial) !== -1) {
+      url = url.replace(/^wss?:\/\/[^/]+/, wsOrigin);
+    }
+    super(url, protocols);
+  }
+};
+const direct = new URL(import.meta.url);
+direct.searchParams.set("nodevan", "direct");
+const real = await import(direct.href);
+// Vite's transformed modules import these helpers by name; the shim must keep
+// exposing the same surface as the client it replaces.
+export const ErrorOverlay = real.ErrorOverlay;
+export const createHotContext = real.createHotContext;
+export const injectQuery = real.injectQuery;
+export const removeStyle = real.removeStyle;
+export const updateStyle = real.updateStyle;
+export const inject = real.inject;
+"#;
+    SHIM.replace("__HMR__", &hmr.to_string())
 }
 
 fn caddy_port_error(label: &str, port: u16) -> Option<String> {
@@ -1255,10 +1312,8 @@ mod tests {
         std::collections::HashMap::new()
     }
 
-    #[test]
-    fn caddyfile_bridges_hmr_on_its_own_port() {
-        let settings = Settings::default();
-        let site = SiteConfig {
+    fn vite_site(exposed: bool) -> SiteConfig {
+        SiteConfig {
             id: "1".into(),
             name: "api".into(),
             domain: "api.test".into(),
@@ -1267,21 +1322,78 @@ mod tests {
             port: 4101,
             framework: "Vite".into(),
             node_version: None,
-            exposed: false,
+            exposed,
             created_at: 1,
-        };
+        }
+    }
+
+    fn hmr_on(port: u16) -> std::collections::HashMap<String, u16> {
         let mut ports = std::collections::HashMap::new();
-        ports.insert("1".to_string(), 24678);
+        ports.insert("1".to_string(), port);
+        ports
+    }
+
+    #[test]
+    fn caddyfile_bridges_hmr_through_the_site_origin() {
+        let settings = Settings::default();
         let file = build_caddyfile(
             &settings,
-            &[site],
+            &[vite_site(false)],
             Path::new("/tmp/caddy"),
             Some("192.168.1.42"),
-            &ports,
+            &hmr_on(24678),
         );
-        assert!(file.contains("https://api.test:24678 {"));
-        assert!(file.contains("bind 127.0.0.1"));
-        assert!(file.contains("reverse_proxy localhost:24678"));
+        // HMR no longer needs a Caddy listener on the dev server's port: Vite
+        // binds that on the wildcard address, so Caddy could not take it.
+        assert!(!file.contains("https://api.test:24678"));
+        // The page keeps one origin; Caddy routes Vite's WebSocket protocols.
+        assert!(file.contains("header_regexp nodevan_hmr Sec-WebSocket-Protocol ^vite-(hmr|ping)$"));
+        assert!(file.contains("reverse_proxy @nodevan_hmr localhost:24678"));
+        // The client is swapped for a shim that dials the page origin, and the
+        // real client stays reachable through the `nodevan=direct` marker.
+        assert!(file.contains("respond @nodevan_vite_client <<NODEVAN_HMR"));
+        assert!(file.contains("path_regexp nodevan_vite_client ^(.*/)?@vite/client$"));
+        assert!(file.contains("query nodevan=direct"));
+        assert!(file.contains("const dial = \":24678\";"));
+        assert!(file.contains("direct.searchParams.set(\"nodevan\", \"direct\");"));
+        // The shim must keep exposing the client's named exports, otherwise
+        // every Vite-transformed module fails on `createHotContext`.
+        assert!(file.contains("export const createHotContext = real.createHotContext;"));
+        assert!(file.contains("export const updateStyle = real.updateStyle;"));
+        assert!(file.contains("Cache-Control \"no-cache\""));
+    }
+
+    #[test]
+    fn caddyfile_leaves_same_origin_hmr_alone() {
+        let settings = Settings::default();
+        let file = build_caddyfile(
+            &settings,
+            &[vite_site(false)],
+            Path::new("/tmp/caddy"),
+            Some("192.168.1.42"),
+            &hmr_on(4101),
+        );
+        assert!(!file.contains("@nodevan_hmr"));
+        assert!(!file.contains("@nodevan_vite_client"));
+        assert!(file.contains("reverse_proxy localhost:4101"));
+    }
+
+    #[test]
+    fn caddyfile_bridges_hmr_on_the_expose_listener() {
+        let settings = Settings::default();
+        let file = build_caddyfile(
+            &settings,
+            &[vite_site(true)],
+            Path::new("/tmp/caddy"),
+            Some("192.168.1.42"),
+            &hmr_on(24678),
+        );
+        let block = file
+            .split("\nhttps://192.168.1.42:8090 {")
+            .nth(1)
+            .expect("expose listener");
+        assert!(block.contains("reverse_proxy @nodevan_hmr localhost:24678"));
+        assert!(block.contains("respond @nodevan_vite_client <<NODEVAN_HMR"));
     }
 
     #[test]

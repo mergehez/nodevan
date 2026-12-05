@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -500,6 +501,97 @@ pub fn port_open(port: u16) -> bool {
     probe(IpAddr::V4(Ipv4Addr::LOCALHOST)) || probe(IpAddr::V6(Ipv6Addr::LOCALHOST))
 }
 
+/// Reads a path from a local dev server over plain HTTP. Probes both loopback
+/// families because the server may bind `127.0.0.1`, `[::1]` or the wildcard.
+/// Returns the body of a 2xx response.
+pub fn http_get_local(port: u16, path: &str) -> Option<String> {
+    for host in [
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(Ipv6Addr::LOCALHOST),
+    ] {
+        let Ok(mut stream) =
+            TcpStream::connect_timeout(&SocketAddr::new(host, port), Duration::from_millis(300))
+        else {
+            continue;
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost:{port}\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+        );
+        if stream.write_all(request.as_bytes()).is_err() {
+            continue;
+        }
+        let mut raw = Vec::new();
+        if stream.read_to_end(&mut raw).is_err() {
+            continue;
+        }
+        if let Some(body) = http_response_body(&raw) {
+            return Some(body);
+        }
+    }
+    None
+}
+
+fn http_response_body(raw: &[u8]) -> Option<String> {
+    let split = raw.windows(4).position(|window| window == b"\r\n\r\n")?;
+    let head = std::str::from_utf8(&raw[..split]).ok()?;
+    let mut lines = head.split("\r\n");
+    let code = lines
+        .next()?
+        .split_whitespace()
+        .nth(1)?
+        .parse::<u16>()
+        .ok()?;
+    if !(200..300).contains(&code) {
+        return None;
+    }
+    let mut chunked = false;
+    let mut length = None;
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let name = name.trim().to_ascii_lowercase();
+        let value = value.trim();
+        if name == "transfer-encoding" && value.to_ascii_lowercase().contains("chunked") {
+            chunked = true;
+        } else if name == "content-length" {
+            length = value.parse::<usize>().ok();
+        }
+    }
+    let body = &raw[split + 4..];
+    if chunked {
+        return decode_chunked(body).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    }
+    let body = match length {
+        Some(len) if len <= body.len() => &body[..len],
+        _ => body,
+    };
+    Some(String::from_utf8_lossy(body).into_owned())
+}
+
+fn decode_chunked(mut data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let line_end = data.windows(2).position(|window| window == b"\r\n")?;
+        let size_text = std::str::from_utf8(&data[..line_end]).ok()?;
+        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?;
+        data = &data[line_end + 2..];
+        if size == 0 {
+            return Some(out);
+        }
+        if data.len() < size {
+            return None;
+        }
+        out.extend_from_slice(&data[..size]);
+        data = &data[size..];
+        if data.starts_with(b"\r\n") {
+            data = &data[2..];
+        }
+    }
+}
+
 pub fn normalize_domain(raw: &str) -> Result<String, String> {
     let mut domain = raw.trim().to_ascii_lowercase();
     if domain.is_empty() {
@@ -893,6 +985,16 @@ en7: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n\
 \tinet 192.168.50.4 netmask 0xffffff00 broadcast 192.168.50.255\n";
         assert_eq!(parse_lan_ip(output), Some("192.168.50.4".to_string()));
         assert_eq!(parse_lan_ip(""), None);
+    }
+
+    #[test]
+    fn reads_http_bodies_with_and_without_length() {
+        let fixed = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhelloextra";
+        assert_eq!(http_response_body(fixed).as_deref(), Some("hello"));
+        let chunked =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        assert_eq!(http_response_body(chunked).as_deref(), Some("hello"));
+        assert_eq!(http_response_body(b"HTTP/1.1 404 Not Found\r\n\r\n"), None);
     }
 
     #[test]
